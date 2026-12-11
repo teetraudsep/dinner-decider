@@ -14,7 +14,9 @@ export type Allowance = {
   trial_days: number;
   trial_ends_at: string | null;
   free_per_week: number;
-  /** Free dinners left in the last 7 days (null when unlimited). */
+  /** Dinners a day during the trial. */
+  trial_per_day: number;
+  /** Dinners left today (trial) or this week (free); null for Premium. */
   free_left: number | null;
   /** When the next free dinner unlocks, if none are left. */
   next_free_at: string | null;
@@ -94,10 +96,12 @@ export function allowanceLine(a: Allowance | null): string {
     case 'premium':
       return 'Premium · unlimited dinners';
     case 'trial_not_started':
-      return `${a.trial_days} days free, unlimited dinners. Starts with your first dinner.`;
+      return `${a.trial_days}-day free trial, 1 dinner a day. Starts with your first dinner.`;
     case 'trial': {
       const left = trialDaysLeft(a);
-      return `Free trial · ${left} ${left === 1 ? 'day' : 'days'} left · unlimited dinners`;
+      const days = `${left} ${left === 1 ? 'day' : 'days'} left`;
+      if (a.can_decide) return `Free trial · ${days} · today's dinner is ready`;
+      return a.next_free_at ? `Free trial · ${days} · next dinner ${dayName(a.next_free_at)}` : `Free trial · ${days}`;
     }
     case 'free':
       if (a.can_decide) return `${a.free_left} free ${a.free_left === 1 ? 'dinner' : 'dinners'} this week`;

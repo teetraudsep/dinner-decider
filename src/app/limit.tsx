@@ -31,9 +31,16 @@ function message(a: Allowance | null): { title: string; body: string } {
   }
   if (a?.plan === 'trial') {
     const left = trialDaysLeft(a);
+    const days = `${left} more ${left === 1 ? 'day' : 'days'}`;
+    if (!a.can_decide) {
+      return {
+        title: "That's today's free dinner",
+        body: `${a.next_free_at ? `Your next one is ready ${dayName(a.next_free_at)}. ` : ''}Your free trial runs ${days}, with 1 dinner a day. Or let us decide as often as you like.`,
+      };
+    }
     return {
       title: 'Your free trial is on',
-      body: `Everything is unlocked for ${left} more ${left === 1 ? 'day' : 'days'}. After that you get 1 free dinner a week, or go Premium.`,
+      body: `You get 1 dinner a day for ${days}. After that it's 1 free dinner a week, or go Premium.`,
     };
   }
   if (a?.plan === 'premium') {
