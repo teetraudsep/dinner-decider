@@ -18,3 +18,18 @@ Do these once, in order:
 5. **Make a new development build**, because expo-image-picker adds native code:
    `npx eas-cli@latest build --profile development --platform ios`
    (Expo Go also includes expo-image-picker, so it works there too for quick tests.)
+
+## Free trial and weekly limit
+
+This function checks the user's dinner allowance on the server before calling Claude:
+a 7-day free trial (everything unlocked, starting with their first dinner), then
+1 free dinner a week, or unlimited with Premium. A "dinner" covers up to 3 photo scans
+and 6 "Something else" ideas within 6 hours, so retries don't count twice but can't be
+used to get around the limit. If Claude fails, the try is given back.
+
+1. Run `supabase/migrations/20261214000000_create_dinner_allowance.sql` in the SQL Editor
+   **first**. Until it exists, the function works without any limit.
+2. Redeploy this function (paste `index.ts` again).
+
+The function uses the server-only secret key that Supabase gives every Edge Function
+automatically. Nothing to set up, and that key never goes into the app.
