@@ -1,3 +1,5 @@
+import { FunctionsFetchError } from '@supabase/supabase-js';
+
 import { functionError, getDecision, setDecision } from '@/lib/allowance';
 import type { Ingredient } from '@/lib/ingredients';
 import { supabase } from '@/lib/supabase';
@@ -53,6 +55,8 @@ export async function suggestDinner(ingredients: Ingredient[], skip: string[] = 
   return data.dinner;
 }
 
+const RECOOK_TIMEOUT_MS = 20_000;
+
 /**
  * Open a past dinner's recipe to cook it again. The server checks the saved
  * recipe against today's allergies first, and refuses it with a clear message
@@ -61,10 +65,18 @@ export async function suggestDinner(ingredients: Ingredient[], skip: string[] = 
 export async function recookDinner(cookedDinnerId: string): Promise<Dinner> {
   const { data, error } = await supabase.functions.invoke<{ dinner: Dinner }>('suggest-dinner', {
     body: { recook: cookedDinnerId },
+    // Never leave the button stuck on "Opening…": give up after 20 seconds.
+    timeout: RECOOK_TIMEOUT_MS,
   });
 
   const fallback = 'Could not open that recipe right now. Please try again.';
-  if (error) throw await functionError(error, fallback);
+  if (error) {
+    console.warn('recook failed', error);
+    if (error instanceof FunctionsFetchError) {
+      throw new Error('The recipe took too long to open. Check your internet connection and try again.');
+    }
+    throw await functionError(error, fallback);
+  }
   if (!data?.dinner) throw new Error(fallback);
   return data.dinner;
 }
