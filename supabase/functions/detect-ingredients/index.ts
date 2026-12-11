@@ -1,0 +1,168 @@
+// Supabase Edge Function: detect-ingredients
+//
+// The app sends the storage paths of the photos it just uploaded. This function
+// checks who is asking, downloads those photos (only that user's own), asks
+// Claude which food is in them, and returns a list the Confirm screen can show.
+//
+// The Anthropic API key lives ONLY here, as a Supabase secret:
+//   npx supabase secrets set ANTHROPIC_API_KEY=sk-ant-...
+// Deploy:
+//   npx supabase functions deploy detect-ingredients
+
+import Anthropic from 'npm:@anthropic-ai/sdk@^1.20.0';
+import { createClient } from 'npm:@supabase/supabase-js@2';
+import { encodeBase64 } from 'jsr:@std/encoding@1/base64';
+
+const BUCKET = 'pantry-photos';
+const MAX_PHOTOS = 6;
+const MAX_BYTES = 5 * 1024 * 1024; // Claude accepts images up to 5 MB each
+
+const anthropic = new Anthropic({ apiKey: Deno.env.get('ANTHROPIC_API_KEY') });
+
+const SYSTEM = `You look at photos of a family's fridge, pantry and kitchen shelves and list the food you can see, so a busy parent can decide what to cook tonight.
+
+- List each distinct ingredient once, even if it shows up in several photos.
+- Use short everyday names a parent would use ("Chicken thighs", "Cheddar", "Cherry tomatoes"), not brand names.
+- Give a rough quantity when you can tell ("~500 g", "1 head", "half block", "6", "a handful"); otherwise use an empty string.
+- Set "maybe" to true when you are not sure what an item is or whether it is food (for example an opaque carton or jar).
+- Skip non-food items, drinks other than milk or cream, and condiments that are only a few drops.
+- If the photos show no food at all, return an empty list.`;
+
+const OUTPUT_SCHEMA = {
+  type: 'object',
+  properties: {
+    ingredients: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          name: { type: 'string' },
+          qty: { type: 'string' },
+          maybe: { type: 'boolean' },
+        },
+        required: ['name', 'qty', 'maybe'],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ['ingredients'],
+  additionalProperties: false,
+};
+
+type Ingredient = { name: string; qty: string; maybe: boolean };
+
+const CORS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+};
+
+function reply(status: number, body: unknown) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...CORS, 'Content-Type': 'application/json' },
+  });
+}
+
+/** Read the first bytes of the file to learn its real type. */
+function imageType(bytes: Uint8Array): 'image/jpeg' | 'image/png' | 'image/webp' | null {
+  if (bytes[0] === 0xff && bytes[1] === 0xd8) return 'image/jpeg';
+  if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return 'image/png';
+  if (
+    bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 &&
+    bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50
+  ) return 'image/webp';
+  return null;
+}
+
+Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
+  if (req.method !== 'POST') return reply(405, { error: 'Use POST.' });
+
+  // 1. Who is asking? Use their own login, so storage rules apply to them.
+  const authHeader = req.headers.get('Authorization');
+  if (!authHeader) return reply(401, { error: 'Please sign in.' });
+
+  const supabase = createClient(
+    Deno.env.get('SUPABASE_URL')!,
+    Deno.env.get('SUPABASE_ANON_KEY')!,
+    { global: { headers: { Authorization: authHeader } } },
+  );
+  const { data: userData, error: userError } = await supabase.auth.getUser();
+  if (userError || !userData.user) return reply(401, { error: 'Please sign in.' });
+  const userId = userData.user.id;
+
+  // 2. Which photos? Only paths inside this user's own folder.
+  let paths: unknown;
+  try {
+    ({ paths } = await req.json());
+  } catch {
+    return reply(400, { error: 'Send { "paths": [...] }.' });
+  }
+  if (
+    !Array.isArray(paths) || paths.length === 0 || paths.length > MAX_PHOTOS ||
+    !paths.every((p) => typeof p === 'string' && p.startsWith(`${userId}/`) && !p.includes('..'))
+  ) {
+    return reply(400, { error: `Send between 1 and ${MAX_PHOTOS} of your own photos.` });
+  }
+
+  // 3. Download the photos and turn them into image blocks for Claude.
+  const images: Anthropic.Beta.BetaImageBlockParam[] = [];
+  for (const path of paths as string[]) {
+    const { data: file, error } = await supabase.storage.from(BUCKET).download(path);
+    if (error || !file) return reply(404, { error: 'A photo could not be found. Please try again.' });
+
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const mediaType = imageType(bytes);
+    if (!mediaType) return reply(400, { error: 'Photos must be JPEG, PNG or WebP.' });
+    if (bytes.length > MAX_BYTES) return reply(400, { error: 'A photo is too large (max 5 MB).' });
+
+    images.push({ type: 'image', source: { type: 'base64', media_type: mediaType, data: encodeBase64(bytes) } });
+  }
+
+  // 4. Ask Claude.
+  let response: Anthropic.Beta.BetaMessage;
+  try {
+    response = await anthropic.beta.messages.create({
+      model: 'claude-opus-5-5',
+      max_tokens: 4000,
+      // If Claude declines a request, the API retries it on a fallback model.
+      betas: ['server-side-fallback-2026-07-01'],
+      fallbacks: 'default',
+      output_config: {
+        effort: 'low', // spotting food is quick work; keeps each scan cheap and fast
+        format: { type: 'json_schema', schema: OUTPUT_SCHEMA },
+      },
+      system: SYSTEM,
+      messages: [
+        {
+          role: 'user',
+          content: [
+            ...images,
+            { type: 'text', text: `Here ${images.length === 1 ? 'is 1 photo' : `are ${images.length} photos`} of our kitchen. What food do we have?` },
+          ],
+        },
+      ],
+    });
+  } catch (err) {
+    console.error('Claude request failed', err);
+    return reply(502, { error: 'Could not read the photos right now. Please try again.' });
+  }
+
+  if (response.stop_reason === 'refusal') {
+    return reply(422, { error: 'Could not read these photos. Try taking them again.' });
+  }
+
+  const text = response.content.find((b) => b.type === 'text');
+  let ingredients: Ingredient[];
+  try {
+    ingredients = JSON.parse(text && text.type === 'text' ? text.text : '').ingredients;
+  } catch {
+    console.error('Unexpected reply', response.stop_reason, response.content);
+    return reply(502, { error: 'Could not read the photos right now. Please try again.' });
+  }
+
+  // 5. The photos are not needed any more: delete them (best effort).
+  await supabase.storage.from(BUCKET).remove(paths as string[]);
+
+  return reply(200, { ingredients });
+});

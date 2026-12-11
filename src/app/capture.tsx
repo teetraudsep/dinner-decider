@@ -1,23 +1,85 @@
+import { Image } from 'expo-image';
+import * as ImagePicker from 'expo-image-picker';
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Icon } from '@/components/icon';
 import { BackButton } from '@/components/screen';
 import { CameraColors as C, Colors } from '@/constants/theme';
+import { useAuth } from '@/lib/auth';
+import { MAX_PHOTOS, uploadPhoto, type LocalPhoto } from '@/lib/ingredients';
 
 const ACCENT = Colors.light.accent;
 
+/** Smaller files upload faster and cost less to scan; 0.5 still reads labels fine. */
+const PICKER_OPTIONS: ImagePicker.ImagePickerOptions = { mediaTypes: 'images', quality: 0.5 };
+
 /**
- * Camera screen, always dark. The real camera comes later
- * (needs expo-image-picker or expo-camera — ask before installing).
- * For now the shutter just adds a placeholder photo.
+ * Camera screen, always dark. The shutter opens the phone's camera, "From library"
+ * opens the photo library. "Done" uploads the photos and goes to the Confirm screen,
+ * which asks the server what food is in them.
  */
 export default function CaptureScreen() {
-  const [photos, setPhotos] = useState(['Fridge', 'Pantry']);
+  const { session } = useAuth();
+  const [photos, setPhotos] = useState<LocalPhoto[]>([]);
+  const [uploading, setUploading] = useState(false);
 
-  const addPhoto = () => setPhotos((p) => [...p, `Photo ${p.length + 1}`]);
+  const roomLeft = MAX_PHOTOS - photos.length;
+
+  const addAssets = (result: ImagePicker.ImagePickerResult) => {
+    if (result.canceled) return;
+    const picked = result.assets.map((a) => ({ uri: a.uri, mimeType: a.mimeType }));
+    setPhotos((p) => [...p, ...picked].slice(0, MAX_PHOTOS));
+  };
+
+  const askForSettings = (what: string) =>
+    Alert.alert(
+      `Allow ${what}`,
+      `Dinner Decider needs ${what} access to see what's in your kitchen. You can turn it on in Settings.`,
+      [
+        { text: 'Not now', style: 'cancel' },
+        { text: 'Open Settings', onPress: () => Linking.openSettings() },
+      ],
+    );
+
+  const takePhoto = async () => {
+    if (roomLeft <= 0) return;
+    const permission = await ImagePicker.requestCameraPermissionsAsync();
+    if (!permission.granted) return askForSettings('camera');
+    addAssets(await ImagePicker.launchCameraAsync(PICKER_OPTIONS));
+  };
+
+  const pickFromLibrary = async () => {
+    if (roomLeft <= 0) return;
+    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!permission.granted) return askForSettings('photo library');
+    addAssets(
+      await ImagePicker.launchImageLibraryAsync({
+        ...PICKER_OPTIONS,
+        allowsMultipleSelection: true,
+        selectionLimit: roomLeft,
+      }),
+    );
+  };
+
+  const done = async () => {
+    if (!session || photos.length === 0) return;
+    setUploading(true);
+    try {
+      const paths = await Promise.all(photos.map((p) => uploadPhoto(session.user.id, p)));
+      router.push({ pathname: '/confirm', params: { photos: paths.join(',') } });
+      setPhotos([]);
+    } catch (err) {
+      console.warn('Photo upload failed', err);
+      Alert.alert('Upload failed', 'Check your internet connection and try again.');
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const latest = photos.at(-1);
 
   return (
     <SafeAreaView style={styles.safe}>
@@ -27,51 +89,81 @@ export default function CaptureScreen() {
         <View style={styles.spacer} />
       </View>
 
-      <View style={styles.viewfinder}>
-        <Icon name="camera" color={C.muted} size={40} />
-        <Text style={styles.viewfinderText}>Camera coming soon</Text>
-        <Text style={styles.tip}>Tip: open the door wide, lights on</Text>
-      </View>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Take photo"
+        onPress={takePhoto}
+        disabled={uploading || roomLeft <= 0}
+        style={styles.viewfinder}>
+        {latest ? (
+          <Image source={{ uri: latest.uri }} style={StyleSheet.absoluteFill} contentFit="cover" />
+        ) : (
+          <>
+            <Icon name="camera" color={C.muted} size={40} />
+            <Text style={styles.viewfinderText}>Tap to take a photo</Text>
+            <Text style={styles.tip}>Tip: open the door wide, lights on</Text>
+          </>
+        )}
+        {uploading ? (
+          <View style={styles.overlay}>
+            <ActivityIndicator color={C.text} size="large" />
+            <Text style={styles.viewfinderText}>Uploading…</Text>
+          </View>
+        ) : null}
+      </Pressable>
 
       <View style={styles.thumbs}>
-        {photos.slice(-3).map((label, i) => (
-          <View
-            key={label}
+        {photos.slice(-3).map((photo, i) => (
+          <Pressable
+            key={photo.uri}
+            accessibilityRole="button"
+            accessibilityLabel="Remove this photo"
+            disabled={uploading}
+            onPress={() => setPhotos((p) => p.filter((x) => x.uri !== photo.uri))}
             style={[styles.thumb, { backgroundColor: i % 2 ? C.thumbPantry : C.thumbFridge }]}>
-            <Text style={styles.thumbLabel} numberOfLines={1}>
-              {label}
-            </Text>
-          </View>
+            <Image source={{ uri: photo.uri }} style={StyleSheet.absoluteFill} contentFit="cover" />
+            <View style={styles.thumbRemove}>
+              <Icon name="close" color={C.text} size={12} />
+            </View>
+          </Pressable>
         ))}
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Add another photo"
-          onPress={addPhoto}
-          style={[styles.thumb, styles.thumbAdd]}>
-          <Icon name="plus" color={C.faint} size={22} />
-        </Pressable>
+        {roomLeft > 0 ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Add another photo"
+            onPress={takePhoto}
+            disabled={uploading}
+            style={[styles.thumb, styles.thumbAdd]}>
+            <Icon name="plus" color={C.faint} size={22} />
+          </Pressable>
+        ) : null}
         <Text style={styles.count}>
           {photos.length} photo{photos.length === 1 ? '' : 's'}
         </Text>
       </View>
 
       <View style={styles.controls}>
-        {/* TODO: pick from photo library (needs expo-image-picker). */}
-        <Pressable accessibilityRole="button" style={styles.library} onPress={addPhoto}>
+        <Pressable
+          accessibilityRole="button"
+          onPress={pickFromLibrary}
+          disabled={uploading || roomLeft <= 0}
+          style={styles.library}>
           <Text style={styles.libraryText}>From library</Text>
         </Pressable>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Take photo"
-          onPress={addPhoto}
+          onPress={takePhoto}
+          disabled={uploading || roomLeft <= 0}
           style={({ pressed }) => [styles.shutter, pressed && { opacity: 0.7 }]}>
           <View style={styles.shutterInner} />
         </Pressable>
         <Pressable
           accessibilityRole="button"
-          onPress={() => router.push('/confirm')}
-          disabled={photos.length === 0}
-          style={styles.done}>
+          accessibilityState={{ disabled: photos.length === 0 || uploading }}
+          onPress={done}
+          disabled={photos.length === 0 || uploading}
+          style={[styles.done, (photos.length === 0 || uploading) && { opacity: 0.4 }]}>
           <Text style={styles.doneText}>Done</Text>
         </Pressable>
       </View>
@@ -108,6 +200,18 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 10,
+    overflow: 'hidden',
+  },
+  overlay: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    backgroundColor: 'rgba(20,26,22,0.7)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 12,
   },
   viewfinderText: { color: C.muted, fontSize: 15 },
   tip: { color: C.faint, fontSize: 14 },
@@ -122,10 +226,19 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'flex-end',
-    paddingBottom: 6,
-    paddingHorizontal: 4,
+    overflow: 'hidden',
   },
-  thumbLabel: { color: '#E4EAE6', fontSize: 12 },
+  thumbRemove: {
+    position: 'absolute',
+    top: 4,
+    right: 4,
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: 'rgba(0,0,0,0.55)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   thumbAdd: {
     borderWidth: 1,
     borderStyle: 'dashed',
