@@ -63,57 +63,6 @@ export const placeholderHistory: Meal[] = [
   { dish: 'Omelette and salad', when: 'Sun', stars: 3 },
 ];
 
-export type FamilyMember = {
-  initial: string;
-  name: string;
-  age: string;
-  tint: string;
-  eating: boolean;
-  likes: string[];
-  avoid: string[];
-  allergy?: string;
-};
-
-export const placeholderFamily: FamilyMember[] = [
-  {
-    initial: 'D',
-    name: 'Dad',
-    age: 'Adult',
-    tint: '#F6D3C4',
-    eating: true,
-    likes: ['spicy', 'fish'],
-    avoid: [],
-  },
-  {
-    initial: 'M',
-    name: 'Mom',
-    age: 'Adult',
-    tint: '#D7E6DC',
-    eating: true,
-    likes: ['Asian'],
-    avoid: ['pork'],
-  },
-  {
-    initial: 'E',
-    name: 'Emma',
-    age: 'Child, 9',
-    tint: '#F4E3B8',
-    eating: true,
-    likes: ['pasta'],
-    avoid: ['mushrooms'],
-    allergy: 'nuts',
-  },
-  {
-    initial: 'K',
-    name: 'Karl',
-    age: 'Child, 5',
-    tint: '#D6DFF0',
-    eating: false,
-    likes: ['chicken'],
-    avoid: ['spicy'],
-  },
-];
-
 export const placeholderWeek = [
   { day: 'MON', dish: 'Chicken fried rice' },
   { day: 'TUE', dish: 'Spinach and feta pasta' },

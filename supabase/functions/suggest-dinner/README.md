@@ -20,6 +20,18 @@ After changing `index.ts`, paste it again and redeploy, the same way.
 
 `npx supabase functions deploy suggest-dinner --project-ref YOUR-PROJECT-ID`
 
+## Family members
+
+If the `family_members` table exists (`supabase/migrations/20261212000000_create_family_members.sql`),
+the function also reads it:
+
+- The allergies of **every** family member are added to the household allergies, even for
+  someone who isn't eating tonight (leftovers get shared).
+- The people switched on as "eating tonight" set how many to cook for, and their likes and
+  "won't eat" foods go to Claude.
+
+If that table hasn't been created yet, the function works from the household profile alone.
+
 ## How allergies are enforced
 
 1. Confirmed ingredients that match an allergy are removed before Claude sees them.

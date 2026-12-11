@@ -1,7 +1,7 @@
 // Supabase Edge Function: suggest-dinner
 //
 // The app sends the ingredients the user confirmed. This function checks who is
-// asking, loads their household profile, asks Claude for ONE dinner, and returns it.
+// asking, loads their household profile and family members, asks Claude for ONE dinner, and returns it.
 //
 // Allergies are a hard rule. They are enforced here, on the server, three times:
 //   1. ingredients that match an allergy are removed before Claude sees the list,
@@ -50,6 +50,15 @@ const ADVENTURE = [
   'happy to try new dishes',
   'very adventurous: bold, unfamiliar dishes welcome',
 ];
+
+type Member = {
+  name: string;
+  age: string;
+  likes: string[];
+  dislikes: string[];
+  allergies: string[];
+  eating_tonight: boolean;
+};
 
 // ---------- Allergy check ----------
 
@@ -196,24 +205,41 @@ Rules, most important first:
 1. ALLERGIES ARE ABSOLUTE. Never use an allergen, anything made from it, or anything that commonly contains it (for example: pesto contains nuts, soy sauce contains wheat, mayonnaise contains egg, Worcestershire sauce contains fish, butter and cheese contain dairy). If a common ingredient might contain an allergen, leave it out. This includes oil, stock, sauces and garnishes. Do not suggest a "free-from" swap unless you name it plainly (e.g. "gluten-free pasta") and it is in their kitchen or on the shopping list.
 2. Use what they have. Prefer a dinner that needs nothing from the shop; if something is missing, keep it to one or two cheap, common items. Assume basic staples: salt, pepper, cooking oil, water (unless an allergy rules them out).
 3. Fit the evening: total time within their weeknight cooking time; one pan or tray when possible; amounts for the whole household.
-4. Respect picky eaters, spice level, favourite cuisines and how adventurous they are.
+4. Respect picky eaters, what each person eating tonight likes and won't eat, spice level, favourite cuisines and how adventurous they are. Aim for one dish everyone at the table will eat.
 5. Write for a tired parent: short plain steps (4 to 7), each one sentence or two, metric units and °C.
 6. Do not suggest any dish listed under "Already suggested".`;
 
-function userMessage(profile: Profile, pantry: { name: string; qty: string }[], skip: string[]): string {
+function memberLine(m: Member): string {
+  const parts = [`${m.name}${m.age ? ` (${m.age})` : ''}`];
+  if (m.likes.length) parts.push(`likes ${m.likes.join(', ')}`);
+  if (m.dislikes.length) parts.push(`won't eat ${m.dislikes.join(', ')}`);
+  if (m.allergies.length) parts.push(`ALLERGIC to ${m.allergies.join(', ')}`);
+  return `- ${parts.join('; ')}`;
+}
+
+function userMessage(
+  profile: Profile,
+  allergies: string[],
+  eaters: Member[],
+  pantry: { name: string; qty: string }[],
+  skip: string[],
+): string {
   const lines = [
     '## Household',
-    `- People eating: ${profile.household_size}`,
-    `- ALLERGIES (never include): ${profile.allergies.length ? profile.allergies.join(', ') : 'none'}`,
+    `- People eating: ${eaters.length || profile.household_size}`,
+    `- ALLERGIES (never include): ${allergies.length ? allergies.join(', ') : 'none'}`,
     `- Picky eaters: ${profile.picky_eaters.trim() || 'none mentioned'}`,
     `- Weeknight cooking time: at most ${profile.weeknight_minutes} minutes`,
     `- Spice level: ${profile.spice_level}`,
     `- Favourite cuisines: ${profile.favorite_cuisines.length ? profile.favorite_cuisines.join(', ') : 'no preference'}`,
     `- Style: ${ADVENTURE[profile.adventurousness] ?? ADVENTURE[1]}`,
+  ];
+  if (eaters.length) lines.push('', "## Who's eating tonight", ...eaters.map(memberLine));
+  lines.push(
     '',
     '## Food in our kitchen',
     ...pantry.map((i) => `- ${i.name}${i.qty ? ` (${i.qty})` : ''}`),
-  ];
+  );
   if (skip.length) lines.push('', '## Already suggested (pick something different)', ...skip.map((s) => `- ${s}`));
   lines.push('', 'What should we have for dinner tonight?');
   return lines.join('\n');
@@ -312,7 +338,33 @@ Deno.serve(async (req) => {
     return reply(500, { error: 'Could not load your household. Please try again.' });
   }
   const profile = row ?? DEFAULT_PROFILE;
-  const rules = allergyRules(profile.allergies);
+
+  // Family members (also only their own). Allergies of EVERY member count, even
+  // someone not eating tonight: leftovers get shared, so it is the safer rule.
+  const { data: memberRows, error: membersError } = await supabase
+    .from('family_members')
+    .select('name, age, likes, dislikes, allergies, eating_tonight')
+    .order('created_at')
+    .returns<Member[]>();
+  let members: Member[] = memberRows ?? [];
+  if (membersError) {
+    // The family table may not be created yet: carry on with the profile alone.
+    // Any other error could hide an allergy, so stop instead.
+    const missing = membersError.code === '42P01' || membersError.code === 'PGRST205';
+    console.error('Could not load family members', membersError);
+    if (!missing) return reply(500, { error: 'Could not load your household. Please try again.' });
+    members = [];
+  }
+  const eaters = members.filter((m) => m.eating_tonight);
+
+  const seen = new Set<string>();
+  const allergies = [...profile.allergies, ...members.flatMap((m) => m.allergies)].filter((a) => {
+    const key = normalize(a).trim();
+    if (!key || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  const rules = allergyRules(allergies);
 
   // 4. Allergy rule, part 1: Claude never even sees food that matches an allergy.
   const pantry = ingredients.filter((i) => !findAllergen(i.name, rules));
@@ -322,7 +374,7 @@ Deno.serve(async (req) => {
 
   // 5. Ask Claude, then check the answer. One retry if it slipped.
   const messages: Anthropic.Beta.BetaMessageParam[] = [
-    { role: 'user', content: userMessage(profile, pantry, skip) },
+    { role: 'user', content: userMessage(profile, allergies, eaters, pantry, skip) },
   ];
   for (let attempt = 0; attempt < 2; attempt++) {
     let dinner: Dinner | 'refused' | null;
