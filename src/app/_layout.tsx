@@ -48,6 +48,7 @@ function AppStack() {
           <Stack.Screen name="history" />
           <Stack.Screen name="profile" />
           <Stack.Screen name="family" />
+          <Stack.Screen name="family-member" />
           <Stack.Screen name="planner" />
           <Stack.Screen name="limit" options={{ presentation: 'modal' }} />
         </Stack.Protected>
