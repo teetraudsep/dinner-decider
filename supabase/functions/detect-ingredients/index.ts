@@ -17,7 +17,8 @@ const BUCKET = 'pantry-photos';
 const MAX_PHOTOS = 6;
 const MAX_BYTES = 5 * 1024 * 1024; // Claude accepts images up to 5 MB each
 
-const anthropic = new Anthropic({ apiKey: Deno.env.get('ANTHROPIC_API_KEY') });
+const apiKey = Deno.env.get('ANTHROPIC_API_KEY');
+const anthropic = apiKey ? new Anthropic({ apiKey }) : null;
 
 const SYSTEM = `You look at photos of a family's fridge, pantry and kitchen shelves and list the food you can see, so a busy parent can decide what to cook tonight.
 
@@ -77,6 +78,10 @@ function imageType(bytes: Uint8Array): 'image/jpeg' | 'image/png' | 'image/webp'
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   if (req.method !== 'POST') return reply(405, { error: 'Use POST.' });
+  if (!anthropic) {
+    console.error('The ANTHROPIC_API_KEY secret is not set. Add it under Edge Functions → Secrets.');
+    return reply(500, { error: 'Photo reading is not set up yet. Please try again later.' });
+  }
 
   // 1. Who is asking? Use their own login, so storage rules apply to them.
   const authHeader = req.headers.get('Authorization');
