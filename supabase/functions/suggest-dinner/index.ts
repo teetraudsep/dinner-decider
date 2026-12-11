@@ -468,23 +468,14 @@ Deno.serve(async (req) => {
   if (userError || !userData.user) return reply(401, { error: 'Please sign in.' });
 
   // 2. What food do they have?
-  let body: { ingredients?: unknown; skip?: unknown; decision?: unknown };
+  let body: { ingredients?: unknown; skip?: unknown; decision?: unknown; recook?: unknown };
   try {
     body = await req.json();
   } catch {
     return reply(400, { error: 'Send { "ingredients": [...] }.' });
   }
-  const raw = Array.isArray(body.ingredients) ? body.ingredients : [];
-  const ingredients = raw
-    .filter((i): i is { name: string; qty?: unknown } => !!i && typeof i.name === 'string' && i.name.trim() !== '')
-    .map((i) => ({ name: i.name.trim().slice(0, 80), qty: typeof i.qty === 'string' ? i.qty.trim().slice(0, 40) : '' }));
-  if (ingredients.length === 0 || ingredients.length > MAX_INGREDIENTS) {
-    return reply(400, { error: `Send between 1 and ${MAX_INGREDIENTS} ingredients.` });
-  }
-  const skip = (Array.isArray(body.skip) ? body.skip : [])
-    .filter((s): s is string => typeof s === 'string' && s.trim() !== '')
-    .map((s) => s.trim().slice(0, 120))
-    .slice(-MAX_SKIPPED);
+  // "Cook it again" from Past dinners sends the saved dinner's id instead of ingredients.
+  const recookId = typeof body.recook === 'string' && /^[0-9a-f-]{36}$/i.test(body.recook) ? body.recook : null;
 
   // 3. Their household profile (only their own row is visible to them).
   const { data: row, error: profileError } = await supabase
@@ -535,6 +526,47 @@ Deno.serve(async (req) => {
     return true;
   });
   const rules = allergyRules(allergies);
+
+  // Cook a past dinner again. Claude is not asked (so this is not a new
+  // decision), but the saved recipe is checked against TODAY's allergies, since
+  // someone may have added an allergy after it was first cooked.
+  if (recookId) {
+    const { data: saved, error: savedError } = await supabase
+      .from('cooked_dinners')
+      .select('recipe')
+      .eq('id', recookId)
+      .maybeSingle<{ recipe: Partial<Dinner> }>();
+    if (savedError) {
+      console.error('Could not load past dinner', savedError);
+      return reply(500, { error: 'Could not open that recipe. Please try again.' });
+    }
+    const d = saved?.recipe;
+    const complete =
+      !!d && typeof d.name === 'string' && typeof d.shortName === 'string' && typeof d.toBuy === 'string' &&
+      typeof d.uses === 'string' && Array.isArray(d.steps) && Array.isArray(d.ingredients);
+    if (!complete) return reply(404, { error: "We couldn't find the recipe for that dinner." });
+    const dinner = d as Dinner;
+    const clash = findAllergen(dinnerText(dinner), rules);
+    if (clash) {
+      return reply(409, {
+        error: `This dinner has ${clash.word} in it, and your family is allergic to ${clash.allergy}. Pick a new dinner instead.`,
+      });
+    }
+    return reply(200, { dinner });
+  }
+
+  const raw = Array.isArray(body.ingredients) ? body.ingredients : [];
+  const ingredients = raw
+    .filter((i): i is { name: string; qty?: unknown } => !!i && typeof i.name === 'string' && i.name.trim() !== '')
+    .map((i) => ({ name: i.name.trim().slice(0, 80), qty: typeof i.qty === 'string' ? i.qty.trim().slice(0, 40) : '' }));
+  if (ingredients.length === 0 || ingredients.length > MAX_INGREDIENTS) {
+    return reply(400, { error: `Send between 1 and ${MAX_INGREDIENTS} ingredients.` });
+  }
+  const skip = (Array.isArray(body.skip) ? body.skip : [])
+    .filter((s): s is string => typeof s === 'string' && s.trim() !== '')
+    .map((s) => s.trim().slice(0, 120))
+    .slice(-MAX_SKIPPED);
+
 
   // 4. Allergy rule, part 1: Claude never even sees food that matches an allergy.
   const pantry = ingredients.filter((i) => !findAllergen(i.name, rules));

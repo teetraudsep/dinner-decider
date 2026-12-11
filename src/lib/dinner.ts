@@ -53,6 +53,22 @@ export async function suggestDinner(ingredients: Ingredient[], skip: string[] = 
   return data.dinner;
 }
 
+/**
+ * Open a past dinner's recipe to cook it again. The server checks the saved
+ * recipe against today's allergies first, and refuses it with a clear message
+ * if anything clashes. Claude is not asked, so this is not a new decision.
+ */
+export async function recookDinner(cookedDinnerId: string): Promise<Dinner> {
+  const { data, error } = await supabase.functions.invoke<{ dinner: Dinner }>('suggest-dinner', {
+    body: { recook: cookedDinnerId },
+  });
+
+  const fallback = 'Could not open that recipe right now. Please try again.';
+  if (error) throw await functionError(error, fallback);
+  if (!data?.dinner) throw new Error(fallback);
+  return data.dinner;
+}
+
 // The dinner the user chose to cook, shared with the Cooking and Rate screens.
 let chosen: Dinner | null = null;
 
