@@ -11,7 +11,7 @@ export type LocalPhoto = { uri: string; mimeType?: string | null };
 const BUCKET = 'pantry-photos';
 
 /** At most this many photos per scan (the Edge Function enforces it too). */
-export const MAX_PHOTOS = 6;
+export const MAX_PHOTOS = 10;
 
 /**
  * Upload one photo to the private `pantry-photos` bucket, inside the user's

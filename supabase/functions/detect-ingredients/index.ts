@@ -14,8 +14,9 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 import { encodeBase64 } from 'jsr:@std/encoding@1/base64';
 
 const BUCKET = 'pantry-photos';
-const MAX_PHOTOS = 6;
+const MAX_PHOTOS = 10;
 const MAX_BYTES = 5 * 1024 * 1024; // Claude accepts images up to 5 MB each
+const MAX_TOTAL_BYTES = 22 * 1024 * 1024; // keeps the whole request under Claude's 32 MB limit
 
 const apiKey = Deno.env.get('ANTHROPIC_API_KEY');
 const anthropic = apiKey ? new Anthropic({ apiKey }) : null;
@@ -112,14 +113,22 @@ Deno.serve(async (req) => {
 
   // 3. Download the photos and turn them into image blocks for Claude.
   const images: Anthropic.Beta.BetaImageBlockParam[] = [];
+  let totalBytes = 0;
   for (const path of paths as string[]) {
     const { data: file, error } = await supabase.storage.from(BUCKET).download(path);
     if (error || !file) return reply(404, { error: 'A photo could not be found. Please try again.' });
 
     const bytes = new Uint8Array(await file.arrayBuffer());
     const mediaType = imageType(bytes);
-    if (!mediaType) return reply(400, { error: 'Photos must be JPEG, PNG or WebP.' });
+    if (!mediaType) {
+      console.error('Unsupported image format', path, Array.from(bytes.slice(0, 12)));
+      return reply(400, { error: 'Photos must be JPEG, PNG or WebP.' });
+    }
     if (bytes.length > MAX_BYTES) return reply(400, { error: 'A photo is too large (max 5 MB).' });
+    totalBytes += bytes.length;
+    if (totalBytes > MAX_TOTAL_BYTES) {
+      return reply(400, { error: 'These photos are too large together. Please try with fewer photos.' });
+    }
 
     images.push({ type: 'image', source: { type: 'base64', media_type: mediaType, data: encodeBase64(bytes) } });
   }
