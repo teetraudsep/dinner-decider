@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 
 import { Button } from '@/components/button';
+import { DishPhoto } from '@/components/dish-photo';
 import { Icon } from '@/components/icon';
 import { Screen, ScreenHeader } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
@@ -96,11 +97,7 @@ export default function SuggestionScreen() {
           <Button label="Something else" variant="link" onPress={askAgain} />
         </>
       }>
-      <View style={[styles.dish, { backgroundColor: theme.dishBg }]}>
-        <ThemedText type="title" color="dishText" style={styles.center}>
-          {dinner.shortName}
-        </ThemedText>
-      </View>
+      <DishPhoto dinner={dinner} height={230} />
 
       <View style={styles.details}>
         <ThemedText type="hero" accessibilityRole="header">
@@ -143,13 +140,6 @@ const styles = StyleSheet.create({
   },
   center: {
     textAlign: 'center',
-  },
-  dish: {
-    height: 230,
-    borderRadius: 28,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 24,
   },
   details: {
     gap: 12,

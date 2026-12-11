@@ -2,6 +2,7 @@ import { router } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 
 import { Button } from '@/components/button';
+import { DishPhoto } from '@/components/dish-photo';
 import { BackButton, Screen } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
 import { useTheme } from '@/hooks/use-theme';
@@ -44,6 +45,8 @@ export default function CookingScreen() {
           onPress={() => router.push('/rate')}
         />
       }>
+      {dinner.photo ? <DishPhoto dinner={dinner} height={170} /> : null}
+
       <View style={[styles.uses, { backgroundColor: theme.bg }]}>
         <ThemedText type="overline" color="ink2">
           YOU&apos;LL USE
