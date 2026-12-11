@@ -5,10 +5,11 @@
 //
 // Allergies are a hard rule. They are enforced here, on the server, three times:
 //   1. ingredients that match an allergy are removed before Claude sees the list,
-//   2. Claude is told the allergies are strictly forbidden,
+//   2. Claude is told the allergies (and the words the check rejects) are forbidden,
+//      for the shopping list too,
 //   3. every word of Claude's answer is checked against the allergies (and common
-//      foods that contain them). If anything matches, Claude is asked once more;
-//      if that also fails, the app gets an error instead of an unsafe dinner.
+//      foods that contain them). If anything matches, Claude is asked again (up to
+//      3 tries); if all fail, the app gets an error instead of an unsafe dinner.
 //
 // The Anthropic API key lives ONLY here, as the Supabase secret ANTHROPIC_API_KEY.
 
@@ -70,8 +71,8 @@ const ALLERGEN_FOODS: Record<string, string[]> = {
   gluten: [
     'gluten', 'wheat', 'flour', 'bread', 'breadcrumb', 'panko', 'pasta', 'spaghetti', 'penne',
     'fusilli', 'macaroni', 'lasagne', 'lasagna', 'tagliatelle', 'linguine', 'noodle', 'couscous',
-    'bulgur', 'barley', 'rye', 'semolina', 'spelt', 'tortilla', 'wrap', 'pita', 'naan', 'bun',
-    'roll', 'pastry', 'pie', 'dumpling', 'gnocchi', 'cracker', 'crouton', 'seitan', 'soy sauce',
+    'bulgur', 'barley', 'rye', 'semolina', 'spelt', 'tortilla', 'pita', 'naan',
+    'pastry', 'pie', 'dumpling', 'gnocchi', 'cracker', 'crouton', 'seitan', 'soy sauce',
     'beer', 'pizza',
   ],
   fish: [
@@ -105,7 +106,7 @@ const ALLERGY_ALIASES: Record<string, string[]> = {
 const NOT_DAIRY = [
   'peanut butter', 'almond butter', 'nut butter', 'cashew butter', 'cocoa butter', 'apple butter',
   'coconut milk', 'coconut cream', 'oat milk', 'soy milk', 'soya milk', 'almond milk', 'rice milk',
-  'cream of tartar',
+  'cream of tartar', 'butter bean',
 ];
 
 function normalize(text: string): string {
@@ -193,8 +194,8 @@ const OUTPUT_SCHEMA = {
 const SYSTEM = `You pick ONE dinner for a busy family tonight, from the food they already have.
 
 Rules, most important first:
-1. ALLERGIES ARE ABSOLUTE. Never use an allergen, anything made from it, or anything that commonly contains it (for example: pesto contains nuts, soy sauce contains wheat, mayonnaise contains egg, Worcestershire sauce contains fish, butter and cheese contain dairy). If a common ingredient might contain an allergen, leave it out. This includes oil, stock, sauces and garnishes. Do not suggest a "free-from" swap unless you name it plainly (e.g. "gluten-free pasta") and it is in their kitchen or on the shopping list.
-2. Use what they have. Prefer a dinner that needs nothing from the shop; if something is missing, keep it to one or two cheap, common items. Assume basic staples: salt, pepper, cooking oil, water (unless an allergy rules them out).
+1. ALLERGIES ARE ABSOLUTE. Never use an allergen, anything made from it, or anything that commonly contains it (for example: pesto contains nuts, soy sauce contains wheat, mayonnaise contains egg, Worcestershire sauce contains fish, butter and cheese contain dairy). If a common ingredient might contain an allergen, leave it out. This includes oil, stock, sauces, garnishes and anything on the shopping list. Do not suggest a "free-from" swap unless you name it plainly (e.g. "gluten-free pasta") and it is in their kitchen or on the shopping list. Never mention an allergen anywhere in your answer, not even to say it was left out: a safety check rejects any answer that contains the words listed under "Words to avoid".
+2. Always suggest a dinner. Build it mainly from what they have. If the kitchen alone is not enough for a proper dinner, add what is missing to the shopping list (ideally three items or fewer, cheap and easy to find) and list those in "toBuy" and in "ingredients" too. Assume basic staples: salt, pepper, cooking oil, water (unless an allergy rules them out).
 3. Fit the evening: total time within their weeknight cooking time; one pan or tray when possible; amounts for the whole household.
 4. Respect picky eaters, spice level, favourite cuisines and how adventurous they are.
 5. Write for a tired parent: short plain steps (4 to 7), each one sentence or two, metric units and °C.
@@ -245,7 +246,18 @@ async function askClaude(messages: Anthropic.Beta.BetaMessageParam[]): Promise<D
 
 /** Every piece of text in the dinner, for the allergy check. */
 function dinnerText(d: Dinner): string {
-  return [d.name, d.shortName, d.why, d.toBuy, d.uses, ...d.steps, ...d.ingredients].join('\n');
+  // "why" is only the friendly reason, so it is not checked: it may say "safe for the
+  // nut allergy". In the other text, phrases like "without cheese" or "instead of
+  // pasta" name food that is NOT used, so they are dropped before the check.
+  // The full ingredient list is always checked word for word.
+  const notUsed = /\b(without|instead of|no need for|skip(?: the)?|leave out|free of|avoid)\b[^.,;:()\n]*/gi;
+  const prose = [d.name, d.shortName, d.toBuy, d.uses, ...d.steps].join('\n').replace(notUsed, ' ');
+  return [prose, ...d.ingredients].join('\n');
+}
+
+/** The words the check rejects, so Claude can steer clear of them up front. */
+function wordsToAvoid(rules: AllergyRule[]): string {
+  return [...new Set(rules.flatMap((r) => r.terms))].join(', ');
 }
 
 // ---------- HTTP ----------
@@ -316,15 +328,19 @@ Deno.serve(async (req) => {
 
   // 4. Allergy rule, part 1: Claude never even sees food that matches an allergy.
   const pantry = ingredients.filter((i) => !findAllergen(i.name, rules));
-  if (pantry.length === 0) {
-    return reply(422, { error: 'Everything on the list clashes with your allergies. Add a few other foods and try again.' });
-  }
+  // If nothing on the list is safe, Claude plans a dinner from the shop instead.
 
-  // 5. Ask Claude, then check the answer. One retry if it slipped.
+  // 5. Ask Claude, then check the answer. Try again if it slipped.
   const messages: Anthropic.Beta.BetaMessageParam[] = [
     { role: 'user', content: userMessage(profile, pantry, skip) },
   ];
-  for (let attempt = 0; attempt < 2; attempt++) {
+  const avoid = wordsToAvoid(rules);
+  const extra = [
+    pantry.length === 0 ? 'Nothing in our kitchen is safe for us, so plan a dinner we can buy everything for.' : '',
+    avoid ? `## Words to avoid (allergies)\n${avoid}` : '',
+  ].filter(Boolean);
+  if (extra.length) messages.push({ role: 'user', content: extra.join('\n\n') });
+  for (let attempt = 0; attempt < 3; attempt++) {
     let dinner: Dinner | 'refused' | null;
     try {
       dinner = await askClaude(messages);
@@ -345,10 +361,10 @@ Deno.serve(async (req) => {
       { role: 'assistant', content: JSON.stringify(dinner) },
       {
         role: 'user',
-        content: `That dinner contains "${clash.word}", which this family must avoid (allergy: ${clash.allergy}). Pick a completely different dinner with nothing related to ${clash.allergy} in any ingredient, sauce, step or garnish.`,
+        content: `That dinner contains "${clash.word}", which this family must avoid (allergy: ${clash.allergy}). Pick a different dinner with nothing related to ${clash.allergy} in any ingredient, sauce, step, garnish or shopping item, and do not write any word from "Words to avoid", not even to say it is left out. Buying a few items is fine.`,
       },
     );
   }
 
-  return reply(422, { error: "We couldn't find a safe dinner with these ingredients. Try adding a few more foods." });
+  return reply(422, { error: "We couldn't find a dinner that is safe for your allergies this time. Please try again." });
 });
