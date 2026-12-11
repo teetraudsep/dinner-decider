@@ -32,6 +32,13 @@ the function also reads it:
 
 If that table hasn't been created yet, the function works from the household profile alone.
 
+## Past dinners and ratings
+
+If the `cooked_dinners` table exists (`supabase/migrations/20261213000000_create_cooked_dinners.sql`),
+the function sends Claude the last 30 dinners with their stars, tags and notes. Claude avoids
+anything rated badly or tagged "Not again", avoids repeating a dinner from the last 3 days,
+and may bring back dinners the family loved. If the table is missing, it simply skips this.
+
 ## How allergies are enforced
 
 1. Confirmed ingredients that match an allergy are removed before Claude sees them.

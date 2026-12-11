@@ -54,15 +54,6 @@ export const placeholderDinners: Dinner[] = [
   },
 ];
 
-export type Meal = { dish: string; when: string; stars: number; note?: string };
-
-export const placeholderHistory: Meal[] = [
-  { dish: 'Creamy tomato pasta', when: 'Wed', stars: 5, note: 'Kids asked for seconds' },
-  { dish: 'Salmon and potatoes', when: 'Tue', stars: 4 },
-  { dish: 'Veggie stir-fry', when: 'Mon', stars: 2, note: 'Too spicy for Karl' },
-  { dish: 'Omelette and salad', when: 'Sun', stars: 3 },
-];
-
 export const placeholderWeek = [
   { day: 'MON', dish: 'Chicken fried rice' },
   { day: 'TUE', dish: 'Spinach and feta pasta' },

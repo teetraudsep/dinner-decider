@@ -1,6 +1,6 @@
-import { router } from 'expo-router';
-import { useState } from 'react';
-import { Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { router, useLocalSearchParams } from 'expo-router';
+import { useEffect, useState } from 'react';
+import { Alert, Pressable, StyleSheet, TextInput, View } from 'react-native';
 
 import { Button } from '@/components/button';
 import { Chip } from '@/components/chip';
@@ -9,6 +9,7 @@ import { Screen } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
 import { useTheme } from '@/hooks/use-theme';
 import { getChosenDinner } from '@/lib/dinner';
+import { getCookedDinner, historyErrorText, markCooked, rateDinner } from '@/lib/history';
 
 const TAGS = [
   'Kids loved it',
@@ -21,7 +22,12 @@ const TAGS = [
 
 export default function RateScreen() {
   const theme = useTheme();
-  const dinner = getChosenDinner();
+  // Opened from History with a saved dinner's id, or right after cooking.
+  const { id: savedId } = useLocalSearchParams<{ id?: string }>();
+  const chosen = savedId ? null : getChosenDinner();
+
+  const [name, setName] = useState(chosen?.name ?? '');
+  const [saving, setSaving] = useState(false);
 
   const [rating, setRating] = useState(0);
   const [tags, setTags] = useState<string[]>([]);
@@ -32,10 +38,35 @@ export default function RateScreen() {
 
   const goHome = () => router.dismissTo('/');
 
-  // TODO: save the rating to Supabase.
-  const save = () => {
-    goHome();
-    router.push('/history');
+  useEffect(() => {
+    if (savedId) {
+      // Rating an earlier dinner from History: load its name and any old rating.
+      getCookedDinner(savedId)
+        .then((d) => {
+          if (!d) return;
+          setName(d.name);
+          if (d.stars) setRating(d.stars);
+          setTags(d.tags);
+          setNote(d.note);
+        })
+        .catch(() => {});
+    } else if (chosen) {
+      // Just cooked: save it to History now, so it shows up even if they skip rating.
+      markCooked(chosen).catch(() => {});
+    }
+  }, [savedId, chosen]);
+
+  const save = async () => {
+    setSaving(true);
+    try {
+      const id = savedId ?? (chosen ? await markCooked(chosen) : null);
+      if (id) await rateDinner(id, { stars: rating, tags, note });
+      goHome();
+      router.push('/history');
+    } catch (e) {
+      setSaving(false);
+      Alert.alert('Could not save your rating', historyErrorText(e));
+    }
   };
 
   return (
@@ -44,7 +75,11 @@ export default function RateScreen() {
       contentStyle={styles.content}
       footer={
         <>
-          <Button label="Save rating" onPress={save} disabled={rating === 0} />
+          <Button
+            label={saving ? 'Saving…' : 'Save rating'}
+            onPress={save}
+            disabled={rating === 0 || saving}
+          />
           <Button label="Skip" variant="link" onPress={goHome} />
         </>
       }>
@@ -53,7 +88,7 @@ export default function RateScreen() {
           HOW WAS DINNER?
         </ThemedText>
         <ThemedText type="title" style={styles.title} accessibilityRole="header">
-          {dinner?.name ?? 'Dinner'}
+          {name || 'Dinner'}
         </ThemedText>
       </View>
 
