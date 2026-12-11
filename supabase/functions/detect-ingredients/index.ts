@@ -25,6 +25,16 @@ const MAX_TOTAL_BYTES = 22 * 1024 * 1024; // keeps the whole request under Claud
 const apiKey = Deno.env.get('ANTHROPIC_API_KEY');
 const anthropic = apiKey ? new Anthropic({ apiKey }) : null;
 
+// Which Claude model reads the photos. Sonnet is about half the price of Opus and
+// good at spotting food. To try another model without changing code, add the
+// Supabase secret DETECT_MODEL (for example claude-haiku-5-5, about 20 times
+// cheaper than Sonnet, or claude-opus-5-5); delete the secret to go back.
+const MODEL = Deno.env.get('DETECT_MODEL')?.trim() || 'claude-sonnet-5-5';
+// Haiku has no server-side fallback, so only send that option to other models.
+const FALLBACK = MODEL.startsWith('claude-haiku')
+  ? {}
+  : { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const };
+
 const SYSTEM = `You look at photos of a family's fridge, pantry and kitchen shelves and list the food you can see, so a busy parent can decide what to cook tonight.
 
 - List each distinct ingredient once, even if it shows up in several photos.
@@ -206,11 +216,10 @@ Deno.serve(async (req) => {
   let response: Anthropic.Beta.BetaMessage;
   try {
     response = await anthropic.beta.messages.create({
-      model: 'claude-opus-5-5',
+      model: MODEL,
       max_tokens: 4000,
       // If Claude declines a request, the API retries it on a fallback model.
-      betas: ['server-side-fallback-2026-07-01'],
-      fallbacks: 'default',
+      ...FALLBACK,
       output_config: {
         effort: 'low', // spotting food is quick work; keeps each scan cheap and fast
         format: { type: 'json_schema', schema: OUTPUT_SCHEMA },

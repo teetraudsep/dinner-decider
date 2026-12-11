@@ -82,3 +82,11 @@ used to get around the limit. If Claude fails, the try is given back.
 
 The function uses the server-only secret key that Supabase gives every Edge Function
 automatically. Nothing to set up, and that key never goes into the app.
+
+## Which Claude model picks the dinner
+
+By default this function uses **Claude Sonnet 5.5**, about half the price of Opus.
+To try another model without changing code: Supabase Dashboard → **Edge Functions** →
+**Secrets** → add `SUGGEST_MODEL` with `claude-opus-5-5` (the most capable, and the most
+expensive) or `claude-haiku-5-5` (the cheapest). Delete the secret to go back to Sonnet.
+The allergy checks above run the same way whichever model you choose.
