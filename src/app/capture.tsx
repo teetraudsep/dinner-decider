@@ -14,13 +14,12 @@ import { MAX_PHOTOS, uploadPhoto, type LocalPhoto } from '@/lib/ingredients';
 const ACCENT = Colors.light.accent;
 
 /**
- * Smaller files upload faster and cost less to scan; 0.5 still reads labels fine.
- * "Compatible" makes iOS hand over library photos as JPEG instead of HEIC,
- * which the server (and Claude) can't read.
+ * Photos are shrunk to JPEG before upload (see uploadPhoto). "Compatible" also asks
+ * iOS for library photos as JPEG instead of HEIC, which the server can't read.
  */
 const PICKER_OPTIONS: ImagePicker.ImagePickerOptions = {
   mediaTypes: 'images',
-  quality: 0.5,
+  quality: 0.8,
   preferredAssetRepresentationMode:
     ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible,
 };
@@ -39,7 +38,7 @@ export default function CaptureScreen() {
 
   const addAssets = (result: ImagePicker.ImagePickerResult) => {
     if (result.canceled) return;
-    const picked = result.assets.map((a) => ({ uri: a.uri, mimeType: a.mimeType }));
+    const picked = result.assets.map((a) => ({ uri: a.uri, width: a.width, height: a.height }));
     setPhotos((p) => [...p, ...picked].slice(0, MAX_PHOTOS));
   };
 
