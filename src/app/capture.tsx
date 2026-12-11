@@ -109,6 +109,7 @@ export default function CaptureScreen() {
           <>
             <Icon name="camera" color={C.muted} size={40} />
             <Text style={styles.viewfinderText}>Tap to take a photo</Text>
+            <Text style={styles.tip}>Up to {MAX_PHOTOS} photos</Text>
             <Text style={styles.tip}>Tip: open the door wide, lights on</Text>
           </>
         )}
@@ -146,7 +147,7 @@ export default function CaptureScreen() {
           </Pressable>
         ) : null}
         <Text style={styles.count}>
-          {photos.length} photo{photos.length === 1 ? '' : 's'}
+          {photos.length} of {MAX_PHOTOS} photos
         </Text>
       </View>
 
