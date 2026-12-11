@@ -1,4 +1,4 @@
-import { router, useLocalSearchParams } from 'expo-router';
+import { router } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, TextInput, View } from 'react-native';
 
@@ -7,8 +7,8 @@ import { Chip } from '@/components/chip';
 import { Icon } from '@/components/icon';
 import { Screen } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
-import { placeholderDinners } from '@/data/placeholder';
 import { useTheme } from '@/hooks/use-theme';
+import { getChosenDinner } from '@/lib/dinner';
 
 const TAGS = [
   'Kids loved it',
@@ -21,8 +21,7 @@ const TAGS = [
 
 export default function RateScreen() {
   const theme = useTheme();
-  const { d } = useLocalSearchParams<{ d?: string }>();
-  const dinner = placeholderDinners[Number(d) || 0] ?? placeholderDinners[0];
+  const dinner = getChosenDinner();
 
   const [rating, setRating] = useState(0);
   const [tags, setTags] = useState<string[]>([]);
@@ -54,7 +53,7 @@ export default function RateScreen() {
           HOW WAS DINNER?
         </ThemedText>
         <ThemedText type="title" style={styles.title} accessibilityRole="header">
-          {dinner.name}
+          {dinner?.name ?? 'Dinner'}
         </ThemedText>
       </View>
 

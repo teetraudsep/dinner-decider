@@ -1,17 +1,24 @@
-import { router, useLocalSearchParams } from 'expo-router';
+import { router } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 
 import { Button } from '@/components/button';
 import { BackButton, Screen } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
-import { placeholderDinners } from '@/data/placeholder';
 import { useTheme } from '@/hooks/use-theme';
+import { getChosenDinner } from '@/lib/dinner';
 
 export default function CookingScreen() {
   const theme = useTheme();
-  const { d } = useLocalSearchParams<{ d?: string }>();
-  const index = Number(d) || 0;
-  const dinner = placeholderDinners[index] ?? placeholderDinners[0];
+  const dinner = getChosenDinner();
+
+  // Only reachable after picking a dinner; if the app was reloaded, start over.
+  if (!dinner) {
+    return (
+      <Screen footer={<Button label="Back to start" onPress={() => router.dismissTo('/')} />}>
+        <ThemedText color="ink2">No dinner picked yet.</ThemedText>
+      </Screen>
+    );
+  }
 
   return (
     <Screen
@@ -34,7 +41,7 @@ export default function CookingScreen() {
         <Button
           variant="strong"
           label="Done — enjoy dinner"
-          onPress={() => router.push({ pathname: '/rate', params: { d: index } })}
+          onPress={() => router.push('/rate')}
         />
       }>
       <View style={[styles.uses, { backgroundColor: theme.bg }]}>
