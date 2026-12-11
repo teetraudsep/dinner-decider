@@ -13,8 +13,17 @@ import { MAX_PHOTOS, uploadPhoto, type LocalPhoto } from '@/lib/ingredients';
 
 const ACCENT = Colors.light.accent;
 
-/** Smaller files upload faster and cost less to scan; 0.5 still reads labels fine. */
-const PICKER_OPTIONS: ImagePicker.ImagePickerOptions = { mediaTypes: 'images', quality: 0.5 };
+/**
+ * Smaller files upload faster and cost less to scan; 0.5 still reads labels fine.
+ * "Compatible" makes iOS hand over library photos as JPEG instead of HEIC,
+ * which the server (and Claude) can't read.
+ */
+const PICKER_OPTIONS: ImagePicker.ImagePickerOptions = {
+  mediaTypes: 'images',
+  quality: 0.5,
+  preferredAssetRepresentationMode:
+    ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible,
+};
 
 /**
  * Camera screen, always dark. The shutter opens the phone's camera, "From library"
