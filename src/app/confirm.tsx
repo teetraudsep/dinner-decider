@@ -1,18 +1,46 @@
-import { router } from 'expo-router';
-import { useState } from 'react';
-import { Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { router, useLocalSearchParams } from 'expo-router';
+import { useEffect, useState } from 'react';
+import { ActivityIndicator, Pressable, StyleSheet, TextInput, View } from 'react-native';
 
 import { Button } from '@/components/button';
 import { Icon } from '@/components/icon';
 import { Screen, ScreenHeader } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
-import { placeholderIngredients, type Ingredient } from '@/data/placeholder';
 import { useTheme } from '@/hooks/use-theme';
+import { detectIngredients, type Ingredient } from '@/lib/ingredients';
 
 export default function ConfirmScreen() {
   const theme = useTheme();
-  const [items, setItems] = useState<Ingredient[]>(placeholderIngredients);
+  // Storage paths of the photos the Capture screen just uploaded, comma-separated.
+  const { photos } = useLocalSearchParams<{ photos?: string }>();
+  const [items, setItems] = useState<Ingredient[]>([]);
   const [draft, setDraft] = useState('');
+  const [status, setStatus] = useState<'loading' | 'done' | 'error'>(photos ? 'loading' : 'done');
+  const [errorText, setErrorText] = useState('');
+  const [attempt, setAttempt] = useState(0);
+
+  // Ask the server (and Claude) what food is in the photos.
+  useEffect(() => {
+    if (!photos) return;
+    let active = true;
+    detectIngredients(photos.split(','))
+      .then((found) => {
+        if (!active) return;
+        setItems((list) => {
+          const seen = new Set(list.map((i) => i.name.toLowerCase()));
+          return [...list, ...found.filter((i) => !seen.has(i.name.toLowerCase()))];
+        });
+        setStatus('done');
+      })
+      .catch((err: Error) => {
+        if (!active) return;
+        setErrorText(err.message);
+        setStatus('error');
+      });
+    return () => {
+      active = false;
+    };
+  }, [photos, attempt]);
 
   const remove = (name: string) => setItems((list) => list.filter((i) => i.name !== name));
 
@@ -32,13 +60,34 @@ export default function ConfirmScreen() {
       footer={
         <Button
           label="Decide dinner"
-          onPress={() => router.push('/suggestion')}
-          disabled={items.length === 0}
+          onPress={() =>
+            router.push({ pathname: '/suggestion', params: { ingredients: JSON.stringify(items) } })
+          }
+          disabled={items.length === 0 || status === 'loading'}
         />
       }>
-      <ThemedText color="ink2" style={styles.intro}>
-        Remove anything wrong, add what we missed.
-      </ThemedText>
+      {status === 'loading' ? (
+        <View style={styles.loading} accessibilityLiveRegion="polite">
+          <ActivityIndicator color={theme.ink2} size="large" />
+          <ThemedText color="ink2">Looking at your photos…</ThemedText>
+        </View>
+      ) : status === 'error' ? (
+        <View style={styles.loading} accessibilityLiveRegion="polite">
+          <ThemedText color="ink2" style={styles.center}>
+            {errorText}
+          </ThemedText>
+          <Button label="Try again" variant="link" onPress={() => {
+              setStatus('loading');
+              setAttempt((n) => n + 1);
+            }} />
+        </View>
+      ) : (
+        <ThemedText color="ink2" style={styles.intro}>
+          {items.length || !photos
+            ? 'Remove anything wrong, add what we missed.'
+            : 'We could not spot any food. Type what you have below.'}
+        </ThemedText>
+      )}
 
       {items.map((item) => (
         <View
@@ -87,6 +136,14 @@ export default function ConfirmScreen() {
 }
 
 const styles = StyleSheet.create({
+  loading: {
+    alignItems: 'center',
+    gap: 12,
+    paddingVertical: 32,
+  },
+  center: {
+    textAlign: 'center',
+  },
   intro: {
     marginBottom: 10,
   },

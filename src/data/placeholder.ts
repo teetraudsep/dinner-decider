@@ -7,19 +7,6 @@
 export const FREE_DECISIONS_PER_WEEK = 3;
 export const placeholderDecisionsLeft = 2;
 
-export type Ingredient = { name: string; qty: string; maybe?: boolean };
-
-export const placeholderIngredients: Ingredient[] = [
-  { name: 'Chicken thighs', qty: '~500 g' },
-  { name: 'Broccoli', qty: '1 head' },
-  { name: 'Lemon', qty: '1' },
-  { name: 'Cheddar', qty: 'half block' },
-  { name: 'Eggs', qty: '6' },
-  { name: 'Cherry tomatoes', qty: 'a handful' },
-  { name: 'Cream', qty: 'small carton', maybe: true },
-  { name: 'Pasta', qty: '1 pack' },
-];
-
 export type Dinner = {
   name: string;
   shortName: string;

@@ -36,7 +36,15 @@
           "imageWidth": 76
         }
       ],
-      "expo-apple-authentication"
+      "expo-apple-authentication",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Dinner Decider looks at photos of your fridge and pantry to see what food you have.",
+          "cameraPermission": "Dinner Decider takes photos of your fridge and pantry to see what food you have.",
+          "microphonePermission": false
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,
