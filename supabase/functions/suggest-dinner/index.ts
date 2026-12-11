@@ -1,7 +1,7 @@
 // Supabase Edge Function: suggest-dinner
 //
 // The app sends the ingredients the user confirmed. This function checks who is
-// asking, loads their household profile and family members, asks Claude for ONE dinner, and returns it.
+// asking, loads their household profile, family members and recent dinner ratings, asks Claude for ONE dinner, and returns it.
 //
 // Allergies are a hard rule. They are enforced here, on the server, three times:
 //   1. ingredients that match an allergy are removed before Claude sees the list,
@@ -22,6 +22,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 
 const MAX_INGREDIENTS = 80;
 const MAX_SKIPPED = 10;
+const MAX_PAST = 30;
 
 const apiKey = Deno.env.get('ANTHROPIC_API_KEY');
 const anthropic = apiKey ? new Anthropic({ apiKey }) : null;
@@ -65,6 +66,8 @@ type Member = {
   allergies: string[];
   eating_tonight: boolean;
 };
+
+type PastDinner = { name: string; stars: number | null; tags: string[]; note: string; cooked_at: string };
 
 // ---------- Allergy check ----------
 
@@ -229,7 +232,8 @@ Rules, most important first:
 3. Fit the evening: total time within their weeknight cooking time; one pan or tray when possible; amounts for the whole household.
 4. Respect picky eaters, what each person eating tonight likes and won't eat, spice level, favourite cuisines and how adventurous they are. Aim for one dish everyone at the table will eat.
 5. Write for a tired parent: short plain steps (4 to 7), each one sentence or two, metric units and °C.
-6. Do not suggest any dish listed under "Already suggested".`;
+6. Do not suggest any dish listed under "Already suggested".
+7. Learn from "Past dinners": never suggest a dish they rated badly or marked "Not again" (or anything very close to it), and take their notes to heart (for example "too spicy"). Avoid repeating anything they cooked in the last 3 days. Dishes they loved may come back now and then, or inspire something similar.`;
 
 function memberLine(m: Member): string {
   const parts = [`${m.name}${m.age ? ` (${m.age})` : ''}`];
@@ -239,12 +243,23 @@ function memberLine(m: Member): string {
   return `- ${parts.join('; ')}`;
 }
 
+function pastLine(d: PastDinner): string {
+  const days = Math.floor((Date.now() - new Date(d.cooked_at).getTime()) / 86_400_000);
+  const when = days <= 0 ? 'today' : days === 1 ? 'yesterday' : `${days} days ago`;
+  const parts = [`${d.name} (${when})`];
+  parts.push(d.stars ? `${d.stars}/5 stars` : 'not rated');
+  if (d.tags.length) parts.push(d.tags.join(', '));
+  if (d.note.trim()) parts.push(`note: "${d.note.trim()}"`);
+  return `- ${parts.join('; ')}`;
+}
+
 function userMessage(
   profile: Profile,
   allergies: string[],
   eaters: Member[],
   pantry: { name: string; qty: string }[],
   skip: string[],
+  past: PastDinner[],
 ): string {
   const lines = [
     '## Household',
@@ -262,6 +277,7 @@ function userMessage(
     '## Food in our kitchen',
     ...pantry.map((i) => `- ${i.name}${i.qty ? ` (${i.qty})` : ''}`),
   );
+  if (past.length) lines.push('', '## Past dinners (newest first)', ...past.map(pastLine));
   if (skip.length) lines.push('', '## Already suggested (pick something different)', ...skip.map((s) => `- ${s}`));
   lines.push('', 'What should we have for dinner tonight?');
   return lines.join('\n');
@@ -431,6 +447,17 @@ Deno.serve(async (req) => {
   }
   const eaters = members.filter((m) => m.eating_tonight);
 
+  // Their recent dinners and ratings, so Claude avoids what they disliked.
+  // Nice to have: if the table is missing or this fails, carry on without it.
+  const { data: pastRows, error: pastError } = await supabase
+    .from('cooked_dinners')
+    .select('name, stars, tags, note, cooked_at')
+    .order('cooked_at', { ascending: false })
+    .limit(MAX_PAST)
+    .returns<PastDinner[]>();
+  if (pastError) console.error('Could not load past dinners', pastError);
+  const past = pastRows ?? [];
+
   const seen = new Set<string>();
   const allergies = [...profile.allergies, ...members.flatMap((m) => m.allergies)].filter((a) => {
     const key = normalize(a).trim();
@@ -446,7 +473,7 @@ Deno.serve(async (req) => {
 
   // 5. Ask Claude, then check the answer. Try again if it slipped.
   const messages: Anthropic.Beta.BetaMessageParam[] = [
-    { role: 'user', content: userMessage(profile, allergies, eaters, pantry, skip) },
+    { role: 'user', content: userMessage(profile, allergies, eaters, pantry, skip, past) },
   ];
   const avoid = wordsToAvoid(rules);
   const extra = [
