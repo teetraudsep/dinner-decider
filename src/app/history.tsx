@@ -3,10 +3,12 @@ import { useCallback, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, StyleSheet, View } from 'react-native';
 
 import { Chip } from '@/components/chip';
+import { Icon } from '@/components/icon';
 import { Screen, ScreenHeader } from '@/components/screen';
 import { Stars } from '@/components/stars';
 import { ThemedText } from '@/components/themed-text';
 import { useTheme } from '@/hooks/use-theme';
+import { recookDinner, setChosenDinner } from '@/lib/dinner';
 import { historyErrorText, listCookedDinners, whenText, type CookedDinner } from '@/lib/history';
 
 const FILTERS = {
@@ -23,6 +25,21 @@ export default function HistoryScreen() {
   const theme = useTheme();
   const [filter, setFilter] = useState<Filter>('All');
   const [dinners, setDinners] = useState<CookedDinner[] | null>(null);
+  const [opening, setOpening] = useState<string | null>(null);
+
+  // Open the recipe to cook it again (the server re-checks today's allergies).
+  const cookAgain = async (meal: CookedDinner) => {
+    if (opening) return;
+    setOpening(meal.id);
+    try {
+      setChosenDinner(await recookDinner(meal.id));
+      router.push('/cooking');
+    } catch (e) {
+      Alert.alert("Can't cook this one", (e as Error).message);
+    } finally {
+      setOpening(null);
+    }
+  };
 
   // Reload every time this screen shows, so a new rating appears.
   useFocusEffect(
@@ -85,20 +102,21 @@ export default function HistoryScreen() {
           </ThemedText>
         ) : null}
         {meals.map((meal) => (
-          <Pressable
+          <View
             key={meal.id}
-            accessibilityRole="button"
-            accessibilityLabel={`${meal.name}. ${meal.stars ? `${meal.stars} of 5 stars` : 'Not rated'}. Tap to change the rating.`}
-            onPress={() => rate(meal.id)}
             style={[styles.meal, { backgroundColor: theme.surface, borderColor: theme.line }]}>
-            <View style={styles.mealText}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Open the recipe for ${meal.name} and cook it again`}
+              onPress={() => cookAgain(meal)}
+              style={styles.mealText}>
               <ThemedText style={[styles.bold, styles.mealName]}>{meal.name}</ThemedText>
               <View style={styles.mealMeta}>
                 {meal.stars ? (
                   <Stars value={meal.stars} />
                 ) : (
-                  <ThemedText type="caption" color="accent">
-                    Tap to rate
+                  <ThemedText type="caption" color="ink2">
+                    Not rated
                   </ThemedText>
                 )}
                 <ThemedText type="caption" color="ink2">
@@ -115,8 +133,18 @@ export default function HistoryScreen() {
                   “{meal.note}”
                 </ThemedText>
               ) : null}
-            </View>
-          </Pressable>
+              <ThemedText type="caption" color="accent" style={styles.bold}>
+                {opening === meal.id ? 'Opening…' : 'See recipe and cook again ›'}
+              </ThemedText>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Rate ${meal.name}`}
+              onPress={() => rate(meal.id)}
+              style={[styles.rateButton, { borderColor: theme.line3, backgroundColor: theme.surface }]}>
+              <Icon name="star" color={theme.star} size={20} />
+            </Pressable>
+          </View>
         ))}
       </View>
     </Screen>
@@ -172,5 +200,13 @@ const styles = StyleSheet.create({
   },
   note: {
     fontStyle: 'italic',
+  },
+  rateButton: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });
