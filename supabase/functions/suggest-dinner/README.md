@@ -67,3 +67,11 @@ and may bring back dinners the family loved. If the table is missing, it simply 
 The word check is deliberately cautious, so it can occasionally reject a safe dish
 (for example a "cashew cream" sauce for a dairy allergy). That only costs a retry.
 It is a safety net, not a guarantee: always read the ingredients if an allergy is severe.
+
+## Which Claude model picks the dinner
+
+By default this function uses **Claude Sonnet 5.5**, about half the price of Opus.
+To try another model without changing code: Supabase Dashboard → **Edge Functions** →
+**Secrets** → add `SUGGEST_MODEL` with `claude-opus-5-5` (the most capable, and the most
+expensive) or `claude-haiku-5-5` (the cheapest). Delete the secret to go back to Sonnet.
+The allergy checks above run the same way whichever model you choose.
