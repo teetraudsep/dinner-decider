@@ -14,8 +14,9 @@
 // The Anthropic API key lives ONLY here, as the Supabase secret ANTHROPIC_API_KEY.
 //
 // Dinner photo: after the dinner passes the allergy check, a matching food photo is
-// looked up on Pexels (free stock photos) with the secret PEXELS_API_KEY. If that
-// secret is missing or Pexels has nothing, the dinner simply comes back without a photo.
+// looked up on a free stock-photo site: Unsplash (secret UNSPLASH_ACCESS_KEY) first,
+// then Pexels (secret PEXELS_API_KEY). Either key is enough. If neither is set or
+// nothing is found, the dinner simply comes back without a photo.
 
 import Anthropic from 'npm:@anthropic-ai/sdk@^1.20.0';
 import { createClient } from 'npm:@supabase/supabase-js@2';
@@ -26,7 +27,10 @@ const MAX_PAST = 30;
 
 const apiKey = Deno.env.get('ANTHROPIC_API_KEY');
 const anthropic = apiKey ? new Anthropic({ apiKey }) : null;
+const unsplashKey = Deno.env.get('UNSPLASH_ACCESS_KEY');
 const pexelsKey = Deno.env.get('PEXELS_API_KEY');
+/** Unsplash asks for these on every link back to it. */
+const UTM = 'utm_source=dinner_decider&utm_medium=referral';
 
 // ---------- Household profile ----------
 
@@ -188,13 +192,14 @@ type Dinner = {
   photoSearch?: string;
 };
 
-/** A stock photo of the dinner, with the credit Pexels asks for. */
+/** A stock photo of the dinner, with the credit the photo site asks for. */
 type DinnerPhoto = {
   url: string;
   alt: string;
   photographer: string;
   photographerUrl: string;
-  pexelsUrl: string;
+  pageUrl: string;
+  source: 'Unsplash' | 'Pexels';
 };
 
 const OUTPUT_SCHEMA = {
@@ -323,11 +328,58 @@ function wordsToAvoid(rules: AllergyRule[]): string {
   return [...new Set(rules.flatMap((r) => r.terms))].join(', ');
 }
 
-// ---------- Dinner photo (Pexels) ----------
+// ---------- Dinner photo (Unsplash or Pexels) ----------
 
-/** One landscape food photo for these words, or null. Never throws. */
+function cleanQuery(words: string): string {
+  return words.replace(/[^\p{L}\p{N} -]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
+}
+
+function withUtm(link: unknown, fallback: string): string {
+  const url = typeof link === 'string' && link.startsWith('https://') ? link : fallback;
+  return `${url}${url.includes('?') ? '&' : '?'}${UTM}`;
+}
+
+/** One landscape food photo from Unsplash for these words, or null. Never throws. */
+async function searchUnsplash(words: string): Promise<DinnerPhoto | null> {
+  const query = cleanQuery(words);
+  if (!unsplashKey || !query) return null;
+  const url = new URL('https://api.unsplash.com/search/photos');
+  url.searchParams.set('query', `${query} food`);
+  url.searchParams.set('per_page', '1');
+  url.searchParams.set('orientation', 'landscape');
+  url.searchParams.set('content_filter', 'high');
+  const headers = { Authorization: `Client-ID ${unsplashKey}`, 'Accept-Version': 'v1' };
+  try {
+    const res = await fetch(url, { headers, signal: AbortSignal.timeout(4000) });
+    if (!res.ok) {
+      console.warn('Unsplash search failed', res.status);
+      return null;
+    }
+    const p = (await res.json())?.results?.[0];
+    const src: unknown = p?.urls?.regular;
+    if (typeof src !== 'string' || !src.startsWith('https://images.unsplash.com/')) return null;
+    // Unsplash asks apps to report each photo they use (it counts views for the photographer).
+    const track = p?.links?.download_location;
+    if (typeof track === 'string' && track.startsWith('https://api.unsplash.com/')) {
+      fetch(track, { headers, signal: AbortSignal.timeout(4000) }).catch(() => {});
+    }
+    return {
+      url: src,
+      alt: typeof p.alt_description === 'string' ? p.alt_description.slice(0, 200) : '',
+      photographer: typeof p.user?.name === 'string' ? p.user.name.slice(0, 80) : 'Unsplash',
+      photographerUrl: withUtm(p.user?.links?.html, 'https://unsplash.com'),
+      pageUrl: withUtm(p.links?.html, 'https://unsplash.com'),
+      source: 'Unsplash',
+    };
+  } catch (err) {
+    console.warn('Unsplash search failed', err);
+    return null;
+  }
+}
+
+/** One landscape food photo from Pexels for these words, or null. Never throws. */
 async function searchPexels(words: string): Promise<DinnerPhoto | null> {
-  const query = words.replace(/[^\p{L}\p{N} -]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
+  const query = cleanQuery(words);
   if (!pexelsKey || !query) return null;
   const url = new URL('https://api.pexels.com/v1/search');
   url.searchParams.set('query', `${query} food`);
@@ -351,7 +403,8 @@ async function searchPexels(words: string): Promise<DinnerPhoto | null> {
       alt: typeof p.alt === 'string' ? p.alt.slice(0, 200) : '',
       photographer: typeof p.photographer === 'string' ? p.photographer.slice(0, 80) : 'Pexels',
       photographerUrl: typeof p.photographer_url === 'string' ? p.photographer_url : 'https://www.pexels.com',
-      pexelsUrl: typeof p.url === 'string' ? p.url : 'https://www.pexels.com',
+      pageUrl: typeof p.url === 'string' ? p.url : 'https://www.pexels.com',
+      source: 'Pexels',
     };
   } catch (err) {
     console.warn('Pexels search failed', err);
@@ -359,9 +412,13 @@ async function searchPexels(words: string): Promise<DinnerPhoto | null> {
   }
 }
 
-/** Try Claude's search words first, then the short dish name. */
+/** Unsplash, then Pexels; Claude's search words first, then the short dish name. */
 async function findPhoto(d: Dinner): Promise<DinnerPhoto | null> {
-  return (await searchPexels(d.photoSearch ?? '')) ?? (await searchPexels(d.shortName));
+  for (const search of [searchUnsplash, searchPexels]) {
+    const photo = (await search(d.photoSearch ?? '')) ?? (await search(d.shortName));
+    if (photo) return photo;
+  }
+  return null;
 }
 
 // ---------- HTTP ----------

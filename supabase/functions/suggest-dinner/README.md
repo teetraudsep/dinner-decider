@@ -20,20 +20,29 @@ After changing `index.ts`, paste it again and redeploy, the same way.
 
 `npx supabase functions deploy suggest-dinner --project-ref YOUR-PROJECT-ID`
 
-## Dinner photos (Pexels, free)
+## Dinner photos (Unsplash or Pexels, free)
 
-The function also finds a food photo of a similar dish on [Pexels](https://www.pexels.com),
-a free stock-photo site. The Pexels key is a secret, like the Anthropic key: it stays
-in Supabase and never goes into the app.
+The function also finds a food photo of a similar dish on a free stock-photo site.
+It tries **Unsplash** first, then **Pexels**; a key for either one is enough. The keys
+are secrets, like the Anthropic key: they stay in Supabase and never go into the app.
 
-1. Make a free account at https://www.pexels.com/api/ and copy your API key
-   (free: 200 searches an hour, 20,000 a month).
-2. Supabase Dashboard → your project → **Edge Functions** → **Secrets** → add
-   `PEXELS_API_KEY` with that key as the value → Save.
-3. Redeploy `suggest-dinner` (paste `index.ts` again, as above).
+**Unsplash** (recommended; Pexels has paused new keys):
+1. Sign up at https://unsplash.com/developers → **Your apps** → **New Application**,
+   accept the terms, name it "Dinner Decider".
+2. Copy the **Access Key** (not the Secret key).
+3. Supabase Dashboard → your project → **Edge Functions** → **Secrets** → add
+   `UNSPLASH_ACCESS_KEY` with that value → Save.
 
-Without the secret, dinners still work: the app shows the dish name on a coloured card.
-The app shows "Photo: <name> on Pexels", which is the credit Pexels asks for.
+New Unsplash apps are in "demo" mode: 50 photo searches an hour, fine for testing.
+Before launch, click **Apply for production** on the app's page (free) for 5,000 an hour;
+Unsplash checks that the app shows the photographer credit, which it does.
+
+**Pexels** (if you have a key): add it as the secret `PEXELS_API_KEY`.
+
+Then redeploy `suggest-dinner` (paste `index.ts` again, as above).
+
+Without any key, dinners still work: the app shows the dish name on a coloured card.
+The app shows "Photo: <name> on Unsplash" (or Pexels), the credit those sites ask for.
 The photo is of a *similar* dish, not the exact recipe.
 
 ## Family members

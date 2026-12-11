@@ -14,8 +14,8 @@ type Props = {
 };
 
 /**
- * A food photo of the dinner (from Pexels, found by the server), with the
- * photographer credit Pexels asks for. With no photo, or if it fails to load,
+ * A food photo of the dinner (from Unsplash or Pexels, found by the server), with
+ * the photographer credit those sites ask for. With no photo, or if it fails to load,
  * it shows the dish name on a plain coloured card instead.
  */
 export function DishPhoto({ dinner, height, style }: Props) {
@@ -47,8 +47,8 @@ export function DishPhoto({ dinner, height, style }: Props) {
         type="caption"
         color="ink2"
         accessibilityRole="link"
-        onPress={() => WebBrowser.openBrowserAsync(photo.pexelsUrl)}>
-        Photo: {photo.photographer} on Pexels · similar dish
+        onPress={() => WebBrowser.openBrowserAsync(photo.pageUrl)}>
+        Photo: {photo.photographer} on {photo.source} · similar dish
       </ThemedText>
     </View>
   );
