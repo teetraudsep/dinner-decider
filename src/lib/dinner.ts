@@ -1,5 +1,4 @@
-import { FunctionsHttpError } from '@supabase/supabase-js';
-
+import { functionError, getDecision, setDecision } from '@/lib/allowance';
 import type { Ingredient } from '@/lib/ingredients';
 import { supabase } from '@/lib/supabase';
 
@@ -33,20 +32,24 @@ export type DinnerPhoto = {
  * Ask the `suggest-dinner` Edge Function for ONE dinner that fits the household.
  * Claude is called there, on the server, which also enforces allergies.
  * `skip` lists dishes already shown, so "Something else" gets a new idea.
+ * Throws a LimitReachedError when the user has no free dinners left.
  */
 export async function suggestDinner(ingredients: Ingredient[], skip: string[] = []): Promise<Dinner> {
-  const { data, error } = await supabase.functions.invoke<{ dinner: Dinner }>('suggest-dinner', {
-    body: { ingredients: ingredients.map(({ name, qty }) => ({ name, qty })), skip },
-  });
+  const { data, error } = await supabase.functions.invoke<{ dinner: Dinner; decision?: string | null }>(
+    'suggest-dinner',
+    {
+      body: {
+        ingredients: ingredients.map(({ name, qty }) => ({ name, qty })),
+        skip,
+        decision: getDecision(),
+      },
+    },
+  );
 
-  if (error || !data?.dinner) {
-    // The function sends a friendly message in its JSON body; show that if we can.
-    if (error instanceof FunctionsHttpError) {
-      const body = await error.context.json().catch(() => null);
-      if (body?.error) throw new Error(body.error);
-    }
-    throw new Error('Could not pick a dinner right now. Please try again.');
-  }
+  const fallback = 'Could not pick a dinner right now. Please try again.';
+  if (error) throw await functionError(error, fallback);
+  if (!data?.dinner) throw new Error(fallback);
+  setDecision(data.decision);
   return data.dinner;
 }
 

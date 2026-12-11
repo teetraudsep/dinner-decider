@@ -13,6 +13,10 @@
 //
 // The Anthropic API key lives ONLY here, as the Supabase secret ANTHROPIC_API_KEY.
 //
+// Each dinner idea counts toward the user's dinner allowance (free trial, then 1 free
+// dinner a week). The app sends the dinner it is in the middle of as "decision", so
+// "Something else" doesn't count as a new dinner (up to 6 ideas per dinner).
+//
 // Dinner photo: after the dinner passes the allergy check, a matching food photo is
 // looked up on Pexels (free stock photos) with the secret PEXELS_API_KEY. If that
 // secret is missing or Pexels has nothing, the dinner simply comes back without a photo.
@@ -387,6 +391,62 @@ function reply(status: number, body: unknown) {
   });
 }
 
+// ---------- Free trial and weekly limit ----------
+//
+// Counting happens in the database (see the dinner_allowance migration) with the
+// server-only secret key, which Supabase gives every Edge Function. The app
+// can read its allowance but never change it. If the "dinner_decisions" table
+// isn't created yet, the limit is skipped so the app keeps working.
+
+/** The server-only secret key: the new SUPABASE_SECRET_KEYS, or the legacy service role key. */
+function serverKey(): string {
+  try {
+    const keys = JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS') ?? '{}');
+    const key = keys.default ?? Object.values(keys)[0];
+    if (typeof key === 'string' && key) return key;
+  } catch {
+    // fall through to the legacy key
+  }
+  return Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || 'missing-secret-key';
+}
+
+const admin = createClient(Deno.env.get('SUPABASE_URL')!, serverKey(), {
+  auth: { persistSession: false, autoRefreshToken: false },
+});
+
+type Use = { ok: true; decision: string | null } | { ok: false; response: Response };
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Use one KIND try of this dinner, or say no if the user has none left. */
+async function useAllowance(userId: string, decision: unknown, kind: 'scan' | 'suggestion'): Promise<Use> {
+  const { data, error } = await admin.rpc('use_dinner_allowance', {
+    p_user: userId,
+    p_decision: typeof decision === 'string' && UUID.test(decision) ? decision : null,
+    p_kind: kind,
+  });
+  if (error) {
+    if (error.code === 'PGRST202' || error.code === '42883') {
+      console.warn('The dinner allowance SQL has not been run yet: no limit applied.');
+      return { ok: true, decision: null };
+    }
+    console.error('Could not check the dinner allowance', error);
+    return { ok: false, response: reply(500, { error: 'Something went wrong. Please try again.' }) };
+  }
+  if (data?.ok) return { ok: true, decision: data.decision_id };
+  const message = data?.reason === 'daily_cap'
+    ? "That's a lot of dinners for one day! Please try again tomorrow."
+    : "You've used your free dinner for this week.";
+  return { ok: false, response: reply(402, { error: message, limit: data?.reason ?? 'limit', allowance: data?.allowance }) };
+}
+
+/** Claude failed: give the try back so an error never costs the user a dinner. */
+async function refundAllowance(userId: string, decision: string | null, kind: 'scan' | 'suggestion') {
+  if (!decision) return;
+  const { error } = await admin.rpc('refund_dinner_allowance', { p_user: userId, p_decision: decision, p_kind: kind });
+  if (error) console.error('Could not refund the dinner allowance', error);
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   if (req.method !== 'POST') return reply(405, { error: 'Use POST.' });
@@ -408,7 +468,7 @@ Deno.serve(async (req) => {
   if (userError || !userData.user) return reply(401, { error: 'Please sign in.' });
 
   // 2. What food do they have?
-  let body: { ingredients?: unknown; skip?: unknown };
+  let body: { ingredients?: unknown; skip?: unknown; decision?: unknown };
   try {
     body = await req.json();
   } catch {
@@ -480,7 +540,16 @@ Deno.serve(async (req) => {
   const pantry = ingredients.filter((i) => !findAllergen(i.name, rules));
   // If nothing on the list is safe, Claude plans a dinner from the shop instead.
 
-  // 5. Ask Claude, then check the answer. Try again if it slipped.
+  // 5. Does the user have a dinner left? (Checked on the server, so the app can't skip it.)
+  const userId = userData.user.id;
+  const use = await useAllowance(userId, body.decision, 'suggestion');
+  if (!use.ok) return use.response;
+  const failed = async (status: number, payload: unknown) => {
+    await refundAllowance(userId, use.decision, 'suggestion');
+    return reply(status, payload);
+  };
+
+  // 6. Ask Claude, then check the answer. Try again if it slipped.
   const messages: Anthropic.Beta.BetaMessageParam[] = [
     { role: 'user', content: userMessage(profile, allergies, eaters, pantry, skip, past) },
   ];
@@ -496,10 +565,10 @@ Deno.serve(async (req) => {
       dinner = await askClaude(messages);
     } catch (err) {
       console.error('Claude request failed', err);
-      return reply(502, { error: 'Could not pick a dinner right now. Please try again.' });
+      return failed(502, { error: 'Could not pick a dinner right now. Please try again.' });
     }
     if (dinner === 'refused' || dinner === null) {
-      return reply(502, { error: 'Could not pick a dinner right now. Please try again.' });
+      return failed(502, { error: 'Could not pick a dinner right now. Please try again.' });
     }
 
     // Allergy rule, part 3: check every word of the answer on the server.
@@ -507,7 +576,7 @@ Deno.serve(async (req) => {
     if (!clash) {
       const { photoSearch: _words, ...safe } = dinner;
       const photo = await findPhoto(dinner);
-      return reply(200, { dinner: { ...safe, photo } });
+      return reply(200, { dinner: { ...safe, photo }, decision: use.decision });
     }
 
     console.warn(`Rejected "${dinner.name}": contains "${clash.word}" (allergy: ${clash.allergy})`);
@@ -520,5 +589,5 @@ Deno.serve(async (req) => {
     );
   }
 
-  return reply(422, { error: "We couldn't find a dinner that is safe for your allergies this time. Please try again." });
+  return failed(422, { error: "We couldn't find a dinner that is safe for your allergies this time. Please try again." });
 });

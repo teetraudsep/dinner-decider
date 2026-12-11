@@ -1,12 +1,13 @@
 import { router } from 'expo-router';
+import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { Button } from '@/components/button';
 import { Icon } from '@/components/icon';
 import { Screen } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
-import { FREE_DECISIONS_PER_WEEK } from '@/data/placeholder';
 import { useTheme } from '@/hooks/use-theme';
+import { dayName, getAllowance, trialDaysLeft, type Allowance } from '@/lib/allowance';
 
 const PERKS = [
   'Unlimited dinner decisions',
@@ -14,12 +15,50 @@ const PERKS = [
   'One smart shopping list',
 ];
 
+// Planned prices. Payments come later via Apple in-app subscriptions.
+const MONTHLY = '€6.99';
+const YEARLY = '€49.99';
+
+/** Headline and one line under it, depending on where the user stands. */
+function message(a: Allowance | null): { title: string; body: string } {
+  if (a?.plan === 'free' && !a.can_decide) {
+    return {
+      title: "That's your free dinner this week",
+      body: a.next_free_at
+        ? `Your next free dinner is ready ${dayName(a.next_free_at)}. Or let us decide every night.`
+        : 'It comes back in a few days. Or let us decide every night.',
+    };
+  }
+  if (a?.plan === 'trial') {
+    const left = trialDaysLeft(a);
+    return {
+      title: 'Your free trial is on',
+      body: `Everything is unlocked for ${left} more ${left === 1 ? 'day' : 'days'}. After that you get 1 free dinner a week, or go Premium.`,
+    };
+  }
+  if (a?.plan === 'premium') {
+    return { title: "You're Premium", body: 'Unlimited dinners, every night. Thank you!' };
+  }
+  return {
+    title: 'Let us decide every night',
+    body: 'You get 1 free dinner a week. Premium decides as often as you like.',
+  };
+}
+
 /**
  * Shown when the free weekly limit is used up (and from the locked planner).
+ * The server decides the limit; this screen only explains it.
  * Payments come later via Apple in-app subscriptions, so the buy button is disabled for now.
  */
 export default function LimitScreen() {
   const theme = useTheme();
+  const [allowance, setAllowance] = useState<Allowance | null>(null);
+
+  useEffect(() => {
+    getAllowance().then(setAllowance);
+  }, []);
+
+  const { title, body } = message(allowance);
 
   return (
     <Screen
@@ -27,9 +66,9 @@ export default function LimitScreen() {
       contentStyle={styles.content}
       footer={
         <>
-          <Button label="Go premium · [PRICE]/month" onPress={() => {}} disabled />
+          <Button label={`Go Premium · ${MONTHLY}/month`} onPress={() => {}} disabled />
           <ThemedText type="caption" color="ink2" style={styles.center}>
-            or [YEARLY PRICE]/year · cancel anytime
+            or {YEARLY}/year · coming soon
           </ThemedText>
           <Button label="Maybe later" variant="link" onPress={() => router.dismissTo('/')} />
         </>
@@ -38,9 +77,9 @@ export default function LimitScreen() {
         <Icon name="check" color={theme.green} size={32} />
       </View>
       <ThemedText type="headline" accessibilityRole="header">
-        That&apos;s your {FREE_DECISIONS_PER_WEEK} free dinners this week
+        {title}
       </ThemedText>
-      <ThemedText color="body">They come back on Monday. Or let us decide every night.</ThemedText>
+      <ThemedText color="body">{body}</ThemedText>
 
       <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.line }]}>
         <ThemedText type="overline" color="accent">
