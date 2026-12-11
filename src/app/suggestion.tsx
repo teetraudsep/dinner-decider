@@ -1,20 +1,84 @@
-import { router } from 'expo-router';
-import { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { router, useLocalSearchParams } from 'expo-router';
+import { useEffect, useMemo, useState } from 'react';
+import { ActivityIndicator, StyleSheet, View } from 'react-native';
 
 import { Button } from '@/components/button';
 import { Icon } from '@/components/icon';
 import { Screen, ScreenHeader } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
-import { placeholderDinners } from '@/data/placeholder';
 import { useTheme } from '@/hooks/use-theme';
+import { setChosenDinner, suggestDinner, type Dinner } from '@/lib/dinner';
+import type { Ingredient } from '@/lib/ingredients';
 
 export default function SuggestionScreen() {
   const theme = useTheme();
-  const [index, setIndex] = useState(0);
-  const dinner = placeholderDinners[index];
+  // The ingredients the user confirmed on the Confirm screen, as JSON.
+  const params = useLocalSearchParams<{ ingredients?: string }>();
+  const ingredients = useMemo<Ingredient[]>(() => {
+    try {
+      return JSON.parse(params.ingredients ?? '[]');
+    } catch {
+      return [];
+    }
+  }, [params.ingredients]);
+
+  const [dinner, setDinner] = useState<Dinner | null>(null);
+  const [errorText, setErrorText] = useState('');
+  // Dishes already shown, so "Something else" never repeats one.
+  const [shown, setShown] = useState<string[]>([]);
+  const [request, setRequest] = useState(0);
+
+  // Ask the server (and Claude) for one dinner. Runs again for "Something else".
+  useEffect(() => {
+    if (ingredients.length === 0) return;
+    let active = true;
+    suggestDinner(ingredients, shown)
+      .then((d) => {
+        if (!active) return;
+        setDinner(d);
+        setShown((list) => [...list, d.name]);
+      })
+      .catch((err: Error) => active && setErrorText(err.message));
+    return () => {
+      active = false;
+    };
+    // `shown` is read, not watched: only a new request should ask again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ingredients, request]);
+
+  // Clear the screen and ask again (for "Something else" and "Try again").
+  const askAgain = () => {
+    setDinner(null);
+    setErrorText('');
+    setRequest((n) => n + 1);
+  };
 
   const pill = [styles.pill, { backgroundColor: theme.surface, borderColor: theme.line }];
+
+  if (!dinner) {
+    const message = ingredients.length === 0 ? 'No ingredients yet. Go back and add a few.' : errorText;
+    return (
+      <Screen header={<ScreenHeader title="Tonight's dinner" layout="center" />}>
+        <View style={styles.waiting} accessibilityLiveRegion="polite">
+          {message ? (
+            <>
+              <ThemedText color="ink2" style={styles.center}>
+                {message}
+              </ThemedText>
+              {ingredients.length > 0 && (
+                <Button label="Try again" variant="link" onPress={askAgain} />
+              )}
+            </>
+          ) : (
+            <>
+              <ActivityIndicator color={theme.ink2} size="large" />
+              <ThemedText color="ink2">Picking tonight&apos;s dinner…</ThemedText>
+            </>
+          )}
+        </View>
+      </Screen>
+    );
+  }
 
   return (
     <Screen
@@ -24,19 +88,17 @@ export default function SuggestionScreen() {
         <>
           <Button
             label="Cook this"
-            onPress={() => router.push({ pathname: '/cooking', params: { d: index } })}
+            onPress={() => {
+              setChosenDinner(dinner);
+              router.push('/cooking');
+            }}
           />
-          {/* TODO: ask the Edge Function for a different dinner. */}
-          <Button
-            label="Something else"
-            variant="link"
-            onPress={() => setIndex((i) => (i + 1) % placeholderDinners.length)}
-          />
+          <Button label="Something else" variant="link" onPress={askAgain} />
         </>
       }>
       <View style={[styles.dish, { backgroundColor: theme.dishBg }]}>
-        <ThemedText type="small" color="dishText">
-          [Dish photo]
+        <ThemedText type="title" color="dishText" style={styles.center}>
+          {dinner.shortName}
         </ThemedText>
       </View>
 
@@ -72,11 +134,22 @@ export default function SuggestionScreen() {
 }
 
 const styles = StyleSheet.create({
+  waiting: {
+    flex: 1,
+    minHeight: 300,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 16,
+  },
+  center: {
+    textAlign: 'center',
+  },
   dish: {
     height: 230,
     borderRadius: 28,
     alignItems: 'center',
     justifyContent: 'center',
+    padding: 24,
   },
   details: {
     gap: 12,

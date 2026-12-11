@@ -1,0 +1,354 @@
+// Supabase Edge Function: suggest-dinner
+//
+// The app sends the ingredients the user confirmed. This function checks who is
+// asking, loads their household profile, asks Claude for ONE dinner, and returns it.
+//
+// Allergies are a hard rule. They are enforced here, on the server, three times:
+//   1. ingredients that match an allergy are removed before Claude sees the list,
+//   2. Claude is told the allergies are strictly forbidden,
+//   3. every word of Claude's answer is checked against the allergies (and common
+//      foods that contain them). If anything matches, Claude is asked once more;
+//      if that also fails, the app gets an error instead of an unsafe dinner.
+//
+// The Anthropic API key lives ONLY here, as the Supabase secret ANTHROPIC_API_KEY.
+
+import Anthropic from 'npm:@anthropic-ai/sdk@^1.20.0';
+import { createClient } from 'npm:@supabase/supabase-js@2';
+
+const MAX_INGREDIENTS = 80;
+const MAX_SKIPPED = 10;
+
+const apiKey = Deno.env.get('ANTHROPIC_API_KEY');
+const anthropic = apiKey ? new Anthropic({ apiKey }) : null;
+
+// ---------- Household profile ----------
+
+type Profile = {
+  household_size: number;
+  picky_eaters: string;
+  allergies: string[];
+  weeknight_minutes: number;
+  spice_level: 'mild' | 'medium' | 'hot';
+  favorite_cuisines: string[];
+  adventurousness: number;
+};
+
+const DEFAULT_PROFILE: Profile = {
+  household_size: 2,
+  picky_eaters: '',
+  allergies: [],
+  weeknight_minutes: 30,
+  spice_level: 'mild',
+  favorite_cuisines: [],
+  adventurousness: 1,
+};
+
+const ADVENTURE = [
+  'comfort food only: familiar, classic dishes',
+  'mostly comfort food, with small twists',
+  'a balance of familiar and new',
+  'happy to try new dishes',
+  'very adventurous: bold, unfamiliar dishes welcome',
+];
+
+// ---------- Allergy check ----------
+
+/** Foods that contain each common allergen. Matching is by whole word (plurals too). */
+const ALLERGEN_FOODS: Record<string, string[]> = {
+  nuts: [
+    'nut', 'tree nut', 'almond', 'walnut', 'cashew', 'pecan', 'hazelnut', 'pistachio',
+    'macadamia', 'brazil nut', 'pine nut', 'praline', 'marzipan', 'pesto', 'nutella', 'frangipane',
+  ],
+  peanut: ['peanut', 'groundnut', 'satay', 'peanut butter'],
+  dairy: [
+    'milk', 'dairy', 'lactose', 'cheese', 'butter', 'cream', 'yogurt', 'yoghurt', 'ghee', 'cheddar',
+    'parmesan', 'mozzarella', 'feta', 'ricotta', 'halloumi', 'paneer', 'mascarpone', 'crème fraîche',
+    'creme fraiche', 'cheesy', 'kefir', 'whey', 'casein', 'buttermilk', 'custard', 'quark', 'brie', 'gouda',
+    'camembert', 'burrata', 'béchamel', 'bechamel', 'alfredo',
+  ],
+  egg: ['egg', 'mayonnaise', 'mayo', 'meringue', 'aioli', 'hollandaise', 'frittata', 'omelette', 'omelet', 'quiche'],
+  gluten: [
+    'gluten', 'wheat', 'flour', 'bread', 'breadcrumb', 'panko', 'pasta', 'spaghetti', 'penne',
+    'fusilli', 'macaroni', 'lasagne', 'lasagna', 'tagliatelle', 'linguine', 'noodle', 'couscous',
+    'bulgur', 'barley', 'rye', 'semolina', 'spelt', 'tortilla', 'wrap', 'pita', 'naan', 'bun',
+    'roll', 'pastry', 'pie', 'dumpling', 'gnocchi', 'cracker', 'crouton', 'seitan', 'soy sauce',
+    'beer', 'pizza',
+  ],
+  fish: [
+    'fish', 'salmon', 'tuna', 'cod', 'haddock', 'trout', 'sardine', 'anchovy', 'anchovies',
+    'mackerel', 'tilapia', 'pollock', 'hake', 'sea bass', 'herring', 'halibut', 'fish sauce',
+    'worcestershire',
+  ],
+  shellfish: [
+    'shellfish', 'shrimp', 'prawn', 'crab', 'lobster', 'crayfish', 'scallop', 'mussel', 'clam',
+    'oyster', 'squid', 'calamari', 'octopus', 'langoustine', 'oyster sauce',
+  ],
+  soy: ['soy', 'soya', 'tofu', 'tempeh', 'edamame', 'miso', 'tamari'],
+  sesame: ['sesame', 'tahini', 'hummus', 'houmous'],
+};
+
+/** What people type → which group above. */
+const ALLERGY_ALIASES: Record<string, string[]> = {
+  nut: ['nuts'], nuts: ['nuts'], 'tree nut': ['nuts'], 'tree nuts': ['nuts'],
+  peanut: ['peanut'], peanuts: ['peanut'],
+  dairy: ['dairy'], milk: ['dairy'], lactose: ['dairy'], 'cow milk': ['dairy'], "cow's milk": ['dairy'],
+  egg: ['egg'], eggs: ['egg'],
+  gluten: ['gluten'], wheat: ['gluten'], celiac: ['gluten'], coeliac: ['gluten'],
+  fish: ['fish'],
+  shellfish: ['shellfish'], crustaceans: ['shellfish'], molluscs: ['shellfish'],
+  seafood: ['fish', 'shellfish'],
+  soy: ['soy'], soya: ['soy'],
+  sesame: ['sesame'],
+};
+
+/** Plant "milks" and "butters" etc. that are not dairy; "gluten-free pasta" etc. */
+const NOT_DAIRY = [
+  'peanut butter', 'almond butter', 'nut butter', 'cashew butter', 'cocoa butter', 'apple butter',
+  'coconut milk', 'coconut cream', 'oat milk', 'soy milk', 'soya milk', 'almond milk', 'rice milk',
+  'cream of tartar',
+];
+
+function normalize(text: string): string {
+  return text.toLowerCase().replace(/\s+/g, ' ');
+}
+
+function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/** "Mushrooms" → ["mushrooms", "mushroom"]; "Nuts" → the whole nuts group, and so on. */
+function forbiddenTerms(allergy: string): string[] {
+  const key = normalize(allergy).trim();
+  const terms = new Set<string>([key]);
+  if (key.endsWith('s') && key.length > 3) terms.add(key.slice(0, -1));
+  for (const group of ALLERGY_ALIASES[key] ?? []) {
+    for (const food of ALLERGEN_FOODS[group]) terms.add(food);
+  }
+  return [...terms].filter(Boolean);
+}
+
+type AllergyRule = { allergy: string; terms: string[]; dairy: boolean };
+
+function allergyRules(allergies: string[]): AllergyRule[] {
+  return allergies
+    .filter((a) => a.trim())
+    .map((allergy) => {
+      const key = normalize(allergy).trim();
+      return { allergy, terms: forbiddenTerms(allergy), dairy: (ALLERGY_ALIASES[key] ?? []).includes('dairy') };
+    });
+}
+
+/** Returns the allergy (and the word) found in the text, or null if it is clean. */
+function findAllergen(text: string, rules: AllergyRule[]): { allergy: string; word: string } | null {
+  for (const rule of rules) {
+    let t = normalize(text);
+    // "gluten-free pasta", "dairy-free cheese": the dish says it avoids it.
+    t = t.replace(/\b[\p{L}]+-free\s+[\p{L}]+/gu, ' ');
+    if (rule.dairy) for (const safe of NOT_DAIRY) t = t.split(safe).join(' ');
+    for (const term of rule.terms) {
+      const re = new RegExp(`(^|[^\\p{L}])${escapeRegExp(term)}(s|es)?(?=$|[^\\p{L}])`, 'u');
+      if (re.test(t)) return { allergy: rule.allergy, word: term };
+    }
+  }
+  return null;
+}
+
+// ---------- Claude ----------
+
+type Dinner = {
+  name: string;
+  shortName: string;
+  minutes: number;
+  serves: number;
+  spice: 'Mild' | 'Medium' | 'Hot';
+  why: string;
+  toBuy: string;
+  uses: string;
+  steps: string[];
+  ingredients: string[];
+};
+
+const OUTPUT_SCHEMA = {
+  type: 'object',
+  properties: {
+    name: { type: 'string', description: 'Full dish name, e.g. "Lemon chicken with roasted broccoli".' },
+    shortName: { type: 'string', description: 'Two or three words, e.g. "Lemon chicken".' },
+    minutes: { type: 'integer', description: 'Total time from start to table.' },
+    serves: { type: 'integer' },
+    spice: { type: 'string', enum: ['Mild', 'Medium', 'Hot'] },
+    why: { type: 'string', description: 'One or two friendly sentences on why this fits tonight.' },
+    toBuy: { type: 'string', description: '"Nothing to buy." or a short list of what is missing.' },
+    uses: { type: 'string', description: 'Ingredients with amounts, separated by " · ".' },
+    steps: { type: 'array', items: { type: 'string' } },
+    ingredients: {
+      type: 'array',
+      items: { type: 'string' },
+      description: 'Every single ingredient in the dish, including oil, butter, sauces, stock, spices and anything to buy.',
+    },
+  },
+  required: ['name', 'shortName', 'minutes', 'serves', 'spice', 'why', 'toBuy', 'uses', 'steps', 'ingredients'],
+  additionalProperties: false,
+};
+
+const SYSTEM = `You pick ONE dinner for a busy family tonight, from the food they already have.
+
+Rules, most important first:
+1. ALLERGIES ARE ABSOLUTE. Never use an allergen, anything made from it, or anything that commonly contains it (for example: pesto contains nuts, soy sauce contains wheat, mayonnaise contains egg, Worcestershire sauce contains fish, butter and cheese contain dairy). If a common ingredient might contain an allergen, leave it out. This includes oil, stock, sauces and garnishes. Do not suggest a "free-from" swap unless you name it plainly (e.g. "gluten-free pasta") and it is in their kitchen or on the shopping list.
+2. Use what they have. Prefer a dinner that needs nothing from the shop; if something is missing, keep it to one or two cheap, common items. Assume basic staples: salt, pepper, cooking oil, water (unless an allergy rules them out).
+3. Fit the evening: total time within their weeknight cooking time; one pan or tray when possible; amounts for the whole household.
+4. Respect picky eaters, spice level, favourite cuisines and how adventurous they are.
+5. Write for a tired parent: short plain steps (4 to 7), each one sentence or two, metric units and °C.
+6. Do not suggest any dish listed under "Already suggested".`;
+
+function userMessage(profile: Profile, pantry: { name: string; qty: string }[], skip: string[]): string {
+  const lines = [
+    '## Household',
+    `- People eating: ${profile.household_size}`,
+    `- ALLERGIES (never include): ${profile.allergies.length ? profile.allergies.join(', ') : 'none'}`,
+    `- Picky eaters: ${profile.picky_eaters.trim() || 'none mentioned'}`,
+    `- Weeknight cooking time: at most ${profile.weeknight_minutes} minutes`,
+    `- Spice level: ${profile.spice_level}`,
+    `- Favourite cuisines: ${profile.favorite_cuisines.length ? profile.favorite_cuisines.join(', ') : 'no preference'}`,
+    `- Style: ${ADVENTURE[profile.adventurousness] ?? ADVENTURE[1]}`,
+    '',
+    '## Food in our kitchen',
+    ...pantry.map((i) => `- ${i.name}${i.qty ? ` (${i.qty})` : ''}`),
+  ];
+  if (skip.length) lines.push('', '## Already suggested (pick something different)', ...skip.map((s) => `- ${s}`));
+  lines.push('', 'What should we have for dinner tonight?');
+  return lines.join('\n');
+}
+
+async function askClaude(messages: Anthropic.Beta.BetaMessageParam[]): Promise<Dinner | 'refused' | null> {
+  const response = await anthropic!.beta.messages.create({
+    model: 'claude-opus-5-5',
+    max_tokens: 8000,
+    // If Claude declines a request, the API retries it on a fallback model.
+    betas: ['server-side-fallback-2026-07-01'],
+    fallbacks: 'default',
+    output_config: {
+      effort: 'medium',
+      format: { type: 'json_schema', schema: OUTPUT_SCHEMA },
+    },
+    system: SYSTEM,
+    messages,
+  });
+  if (response.stop_reason === 'refusal') return 'refused';
+  const text = response.content.find((b) => b.type === 'text');
+  try {
+    return JSON.parse(text && text.type === 'text' ? text.text : '') as Dinner;
+  } catch {
+    console.error('Unexpected reply', response.stop_reason, response.content);
+    return null;
+  }
+}
+
+/** Every piece of text in the dinner, for the allergy check. */
+function dinnerText(d: Dinner): string {
+  return [d.name, d.shortName, d.why, d.toBuy, d.uses, ...d.steps, ...d.ingredients].join('\n');
+}
+
+// ---------- HTTP ----------
+
+const CORS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+};
+
+function reply(status: number, body: unknown) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...CORS, 'Content-Type': 'application/json' },
+  });
+}
+
+Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
+  if (req.method !== 'POST') return reply(405, { error: 'Use POST.' });
+  if (!anthropic) {
+    console.error('The ANTHROPIC_API_KEY secret is not set. Add it under Edge Functions → Secrets.');
+    return reply(500, { error: 'Dinner ideas are not set up yet. Please try again later.' });
+  }
+
+  // 1. Who is asking? Use their own login, so row-level security applies.
+  const authHeader = req.headers.get('Authorization');
+  if (!authHeader) return reply(401, { error: 'Please sign in.' });
+
+  const supabase = createClient(
+    Deno.env.get('SUPABASE_URL')!,
+    Deno.env.get('SUPABASE_ANON_KEY')!,
+    { global: { headers: { Authorization: authHeader } } },
+  );
+  const { data: userData, error: userError } = await supabase.auth.getUser();
+  if (userError || !userData.user) return reply(401, { error: 'Please sign in.' });
+
+  // 2. What food do they have?
+  let body: { ingredients?: unknown; skip?: unknown };
+  try {
+    body = await req.json();
+  } catch {
+    return reply(400, { error: 'Send { "ingredients": [...] }.' });
+  }
+  const raw = Array.isArray(body.ingredients) ? body.ingredients : [];
+  const ingredients = raw
+    .filter((i): i is { name: string; qty?: unknown } => !!i && typeof i.name === 'string' && i.name.trim() !== '')
+    .map((i) => ({ name: i.name.trim().slice(0, 80), qty: typeof i.qty === 'string' ? i.qty.trim().slice(0, 40) : '' }));
+  if (ingredients.length === 0 || ingredients.length > MAX_INGREDIENTS) {
+    return reply(400, { error: `Send between 1 and ${MAX_INGREDIENTS} ingredients.` });
+  }
+  const skip = (Array.isArray(body.skip) ? body.skip : [])
+    .filter((s): s is string => typeof s === 'string' && s.trim() !== '')
+    .map((s) => s.trim().slice(0, 120))
+    .slice(-MAX_SKIPPED);
+
+  // 3. Their household profile (only their own row is visible to them).
+  const { data: row, error: profileError } = await supabase
+    .from('profiles')
+    .select('household_size, picky_eaters, allergies, weeknight_minutes, spice_level, favorite_cuisines, adventurousness')
+    .eq('id', userData.user.id)
+    .maybeSingle<Profile>();
+  if (profileError) {
+    console.error('Could not load profile', profileError);
+    return reply(500, { error: 'Could not load your household. Please try again.' });
+  }
+  const profile = row ?? DEFAULT_PROFILE;
+  const rules = allergyRules(profile.allergies);
+
+  // 4. Allergy rule, part 1: Claude never even sees food that matches an allergy.
+  const pantry = ingredients.filter((i) => !findAllergen(i.name, rules));
+  if (pantry.length === 0) {
+    return reply(422, { error: 'Everything on the list clashes with your allergies. Add a few other foods and try again.' });
+  }
+
+  // 5. Ask Claude, then check the answer. One retry if it slipped.
+  const messages: Anthropic.Beta.BetaMessageParam[] = [
+    { role: 'user', content: userMessage(profile, pantry, skip) },
+  ];
+  for (let attempt = 0; attempt < 2; attempt++) {
+    let dinner: Dinner | 'refused' | null;
+    try {
+      dinner = await askClaude(messages);
+    } catch (err) {
+      console.error('Claude request failed', err);
+      return reply(502, { error: 'Could not pick a dinner right now. Please try again.' });
+    }
+    if (dinner === 'refused' || dinner === null) {
+      return reply(502, { error: 'Could not pick a dinner right now. Please try again.' });
+    }
+
+    // Allergy rule, part 3: check every word of the answer on the server.
+    const clash = findAllergen(dinnerText(dinner), rules);
+    if (!clash) return reply(200, { dinner });
+
+    console.warn(`Rejected "${dinner.name}": contains "${clash.word}" (allergy: ${clash.allergy})`);
+    messages.push(
+      { role: 'assistant', content: JSON.stringify(dinner) },
+      {
+        role: 'user',
+        content: `That dinner contains "${clash.word}", which this family must avoid (allergy: ${clash.allergy}). Pick a completely different dinner with nothing related to ${clash.allergy} in any ingredient, sauce, step or garnish.`,
+      },
+    );
+  }
+
+  return reply(422, { error: "We couldn't find a safe dinner with these ingredients. Try adding a few more foods." });
+});
