@@ -20,6 +20,22 @@ After changing `index.ts`, paste it again and redeploy, the same way.
 
 `npx supabase functions deploy suggest-dinner --project-ref YOUR-PROJECT-ID`
 
+## Dinner photos (Pexels, free)
+
+The function also finds a food photo of a similar dish on [Pexels](https://www.pexels.com),
+a free stock-photo site. The Pexels key is a secret, like the Anthropic key: it stays
+in Supabase and never goes into the app.
+
+1. Make a free account at https://www.pexels.com/api/ and copy your API key
+   (free: 200 searches an hour, 20,000 a month).
+2. Supabase Dashboard → your project → **Edge Functions** → **Secrets** → add
+   `PEXELS_API_KEY` with that key as the value → Save.
+3. Redeploy `suggest-dinner` (paste `index.ts` again, as above).
+
+Without the secret, dinners still work: the app shows the dish name on a coloured card.
+The app shows "Photo: <name> on Pexels", which is the credit Pexels asks for.
+The photo is of a *similar* dish, not the exact recipe.
+
 ## Family members
 
 If the `family_members` table exists (`supabase/migrations/20261212000000_create_family_members.sql`),

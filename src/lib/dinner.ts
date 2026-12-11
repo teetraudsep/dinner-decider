@@ -16,6 +16,17 @@ export type Dinner = {
   steps: string[];
   /** Every ingredient in the dish (the server checked these against allergies). */
   ingredients: string[];
+  /** A stock photo of a similar dish, or null if none was found. */
+  photo?: DinnerPhoto | null;
+};
+
+/** A food photo from Pexels, with the credit Pexels asks us to show. */
+export type DinnerPhoto = {
+  url: string;
+  alt: string;
+  photographer: string;
+  photographerUrl: string;
+  pexelsUrl: string;
 };
 
 /**

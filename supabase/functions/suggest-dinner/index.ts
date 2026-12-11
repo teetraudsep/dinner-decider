@@ -12,6 +12,10 @@
 //      3 tries); if all fail, the app gets an error instead of an unsafe dinner.
 //
 // The Anthropic API key lives ONLY here, as the Supabase secret ANTHROPIC_API_KEY.
+//
+// Dinner photo: after the dinner passes the allergy check, a matching food photo is
+// looked up on Pexels (free stock photos) with the secret PEXELS_API_KEY. If that
+// secret is missing or Pexels has nothing, the dinner simply comes back without a photo.
 
 import Anthropic from 'npm:@anthropic-ai/sdk@^1.20.0';
 import { createClient } from 'npm:@supabase/supabase-js@2';
@@ -21,6 +25,7 @@ const MAX_SKIPPED = 10;
 
 const apiKey = Deno.env.get('ANTHROPIC_API_KEY');
 const anthropic = apiKey ? new Anthropic({ apiKey }) : null;
+const pexelsKey = Deno.env.get('PEXELS_API_KEY');
 
 // ---------- Household profile ----------
 
@@ -176,6 +181,17 @@ type Dinner = {
   uses: string;
   steps: string[];
   ingredients: string[];
+  /** Short English words to find a stock photo of the dish. Not sent to the app. */
+  photoSearch?: string;
+};
+
+/** A stock photo of the dinner, with the credit Pexels asks for. */
+type DinnerPhoto = {
+  url: string;
+  alt: string;
+  photographer: string;
+  photographerUrl: string;
+  pexelsUrl: string;
 };
 
 const OUTPUT_SCHEMA = {
@@ -195,8 +211,13 @@ const OUTPUT_SCHEMA = {
       items: { type: 'string' },
       description: 'Every single ingredient in the dish, including oil, butter, sauces, stock, spices and anything to buy.',
     },
+    photoSearch: {
+      type: 'string',
+      description:
+        'Two to four plain English words to find a stock food photo that looks like this dish, e.g. "lemon chicken broccoli" or "vegetable stir fry". No brand names.',
+    },
   },
-  required: ['name', 'shortName', 'minutes', 'serves', 'spice', 'why', 'toBuy', 'uses', 'steps', 'ingredients'],
+  required: ['name', 'shortName', 'minutes', 'serves', 'spice', 'why', 'toBuy', 'uses', 'steps', 'ingredients', 'photoSearch'],
   additionalProperties: false,
 };
 
@@ -284,6 +305,47 @@ function dinnerText(d: Dinner): string {
 /** The words the check rejects, so Claude can steer clear of them up front. */
 function wordsToAvoid(rules: AllergyRule[]): string {
   return [...new Set(rules.flatMap((r) => r.terms))].join(', ');
+}
+
+// ---------- Dinner photo (Pexels) ----------
+
+/** One landscape food photo for these words, or null. Never throws. */
+async function searchPexels(words: string): Promise<DinnerPhoto | null> {
+  const query = words.replace(/[^\p{L}\p{N} -]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
+  if (!pexelsKey || !query) return null;
+  const url = new URL('https://api.pexels.com/v1/search');
+  url.searchParams.set('query', `${query} food`);
+  url.searchParams.set('per_page', '1');
+  url.searchParams.set('orientation', 'landscape');
+  try {
+    const res = await fetch(url, {
+      headers: { Authorization: pexelsKey },
+      signal: AbortSignal.timeout(4000),
+    });
+    if (!res.ok) {
+      console.warn('Pexels search failed', res.status);
+      return null;
+    }
+    const data = await res.json();
+    const p = data?.photos?.[0];
+    const src: unknown = p?.src?.large ?? p?.src?.landscape;
+    if (typeof src !== 'string' || !src.startsWith('https://images.pexels.com/')) return null;
+    return {
+      url: src,
+      alt: typeof p.alt === 'string' ? p.alt.slice(0, 200) : '',
+      photographer: typeof p.photographer === 'string' ? p.photographer.slice(0, 80) : 'Pexels',
+      photographerUrl: typeof p.photographer_url === 'string' ? p.photographer_url : 'https://www.pexels.com',
+      pexelsUrl: typeof p.url === 'string' ? p.url : 'https://www.pexels.com',
+    };
+  } catch (err) {
+    console.warn('Pexels search failed', err);
+    return null;
+  }
+}
+
+/** Try Claude's search words first, then the short dish name. */
+async function findPhoto(d: Dinner): Promise<DinnerPhoto | null> {
+  return (await searchPexels(d.photoSearch ?? '')) ?? (await searchPexels(d.shortName));
 }
 
 // ---------- HTTP ----------
@@ -406,7 +468,11 @@ Deno.serve(async (req) => {
 
     // Allergy rule, part 3: check every word of the answer on the server.
     const clash = findAllergen(dinnerText(dinner), rules);
-    if (!clash) return reply(200, { dinner });
+    if (!clash) {
+      const { photoSearch: _words, ...safe } = dinner;
+      const photo = await findPhoto(dinner);
+      return reply(200, { dinner: { ...safe, photo } });
+    }
 
     console.warn(`Rejected "${dinner.name}": contains "${clash.word}" (allergy: ${clash.allergy})`);
     messages.push(
