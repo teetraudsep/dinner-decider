@@ -4,6 +4,10 @@
 // checks who is asking, downloads those photos (only that user's own), asks
 // Claude which food is in them, and returns a list the Confirm screen can show.
 //
+// Each scan counts toward the user's dinner allowance (free trial, then 1 free
+// dinner a week). The app sends the dinner it is in the middle of as "decision",
+// so a re-scan of the same dinner doesn't count twice (up to 3 scans).
+//
 // The Anthropic API key lives ONLY here, as a Supabase secret:
 //   npx supabase secrets set ANTHROPIC_API_KEY=sk-ant-...
 // Deploy:
@@ -20,6 +24,16 @@ const MAX_TOTAL_BYTES = 22 * 1024 * 1024; // keeps the whole request under Claud
 
 const apiKey = Deno.env.get('ANTHROPIC_API_KEY');
 const anthropic = apiKey ? new Anthropic({ apiKey }) : null;
+
+// Which Claude model reads the photos. Sonnet is about half the price of Opus and
+// good at spotting food. To try another model without changing code, add the
+// Supabase secret DETECT_MODEL (for example claude-haiku-5-5, about 20 times
+// cheaper than Sonnet, or claude-opus-5-5); delete the secret to go back.
+const MODEL = Deno.env.get('DETECT_MODEL')?.trim() || 'claude-sonnet-5-5';
+// Haiku has no server-side fallback, so only send that option to other models.
+const FALLBACK = MODEL.startsWith('claude-haiku')
+  ? {}
+  : { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const };
 
 const SYSTEM = `You look at photos of a family's fridge, pantry and kitchen shelves and list the food you can see, so a busy parent can decide what to cook tonight.
 
@@ -76,6 +90,62 @@ function imageType(bytes: Uint8Array): 'image/jpeg' | 'image/png' | 'image/webp'
   return null;
 }
 
+// ---------- Free trial and weekly limit ----------
+//
+// Counting happens in the database (see the dinner_allowance migration) with the
+// server-only secret key, which Supabase gives every Edge Function. The app
+// can read its allowance but never change it. If the "dinner_decisions" table
+// isn't created yet, the limit is skipped so the app keeps working.
+
+/** The server-only secret key: the new SUPABASE_SECRET_KEYS, or the legacy service role key. */
+function serverKey(): string {
+  try {
+    const keys = JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS') ?? '{}');
+    const key = keys.default ?? Object.values(keys)[0];
+    if (typeof key === 'string' && key) return key;
+  } catch {
+    // fall through to the legacy key
+  }
+  return Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || 'missing-secret-key';
+}
+
+const admin = createClient(Deno.env.get('SUPABASE_URL')!, serverKey(), {
+  auth: { persistSession: false, autoRefreshToken: false },
+});
+
+type Use = { ok: true; decision: string | null } | { ok: false; response: Response };
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Use one KIND try of this dinner, or say no if the user has none left. */
+async function useAllowance(userId: string, decision: unknown, kind: 'scan' | 'suggestion'): Promise<Use> {
+  const { data, error } = await admin.rpc('use_dinner_allowance', {
+    p_user: userId,
+    p_decision: typeof decision === 'string' && UUID.test(decision) ? decision : null,
+    p_kind: kind,
+  });
+  if (error) {
+    if (error.code === 'PGRST202' || error.code === '42883') {
+      console.warn('The dinner allowance SQL has not been run yet: no limit applied.');
+      return { ok: true, decision: null };
+    }
+    console.error('Could not check the dinner allowance', error);
+    return { ok: false, response: reply(500, { error: 'Something went wrong. Please try again.' }) };
+  }
+  if (data?.ok) return { ok: true, decision: data.decision_id };
+  const message = data?.reason === 'daily_cap'
+    ? "That's a lot of dinners for one day! Please try again tomorrow."
+    : "You've used your free dinner for this week.";
+  return { ok: false, response: reply(402, { error: message, limit: data?.reason ?? 'limit', allowance: data?.allowance }) };
+}
+
+/** Claude failed: give the try back so an error never costs the user a dinner. */
+async function refundAllowance(userId: string, decision: string | null, kind: 'scan' | 'suggestion') {
+  if (!decision) return;
+  const { error } = await admin.rpc('refund_dinner_allowance', { p_user: userId, p_decision: decision, p_kind: kind });
+  if (error) console.error('Could not refund the dinner allowance', error);
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   if (req.method !== 'POST') return reply(405, { error: 'Use POST.' });
@@ -99,8 +169,9 @@ Deno.serve(async (req) => {
 
   // 2. Which photos? Only paths inside this user's own folder.
   let paths: unknown;
+  let decision: unknown;
   try {
-    ({ paths } = await req.json());
+    ({ paths, decision } = await req.json());
   } catch {
     return reply(400, { error: 'Send { "paths": [...] }.' });
   }
@@ -133,15 +204,22 @@ Deno.serve(async (req) => {
     images.push({ type: 'image', source: { type: 'base64', media_type: mediaType, data: encodeBase64(bytes) } });
   }
 
-  // 4. Ask Claude.
+  // 4. Does the user have a dinner left? (Checked on the server, so the app can't skip it.)
+  const use = await useAllowance(userId, decision, 'scan');
+  if (!use.ok) return use.response;
+  const failed = async (status: number, body: unknown) => {
+    await refundAllowance(userId, use.decision, 'scan');
+    return reply(status, body);
+  };
+
+  // 5. Ask Claude.
   let response: Anthropic.Beta.BetaMessage;
   try {
     response = await anthropic.beta.messages.create({
-      model: 'claude-opus-5-5',
+      model: MODEL,
       max_tokens: 4000,
       // If Claude declines a request, the API retries it on a fallback model.
-      betas: ['server-side-fallback-2026-07-01'],
-      fallbacks: 'default',
+      ...FALLBACK,
       output_config: {
         effort: 'low', // spotting food is quick work; keeps each scan cheap and fast
         format: { type: 'json_schema', schema: OUTPUT_SCHEMA },
@@ -159,11 +237,11 @@ Deno.serve(async (req) => {
     });
   } catch (err) {
     console.error('Claude request failed', err);
-    return reply(502, { error: 'Could not read the photos right now. Please try again.' });
+    return failed(502, { error: 'Could not read the photos right now. Please try again.' });
   }
 
   if (response.stop_reason === 'refusal') {
-    return reply(422, { error: 'Could not read these photos. Try taking them again.' });
+    return failed(422, { error: 'Could not read these photos. Try taking them again.' });
   }
 
   const text = response.content.find((b) => b.type === 'text');
@@ -172,11 +250,11 @@ Deno.serve(async (req) => {
     ingredients = JSON.parse(text && text.type === 'text' ? text.text : '').ingredients;
   } catch {
     console.error('Unexpected reply', response.stop_reason, response.content);
-    return reply(502, { error: 'Could not read the photos right now. Please try again.' });
+    return failed(502, { error: 'Could not read the photos right now. Please try again.' });
   }
 
-  // 5. The photos are not needed any more: delete them (best effort).
+  // 6. The photos are not needed any more: delete them (best effort).
   await supabase.storage.from(BUCKET).remove(paths as string[]);
 
-  return reply(200, { ingredients });
+  return reply(200, { ingredients, decision: use.decision });
 });

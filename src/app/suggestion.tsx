@@ -8,6 +8,7 @@ import { Icon } from '@/components/icon';
 import { Screen, ScreenHeader } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
 import { useTheme } from '@/hooks/use-theme';
+import { clearDecision, LimitReachedError } from '@/lib/allowance';
 import { setChosenDinner, suggestDinner, type Dinner } from '@/lib/dinner';
 import type { Ingredient } from '@/lib/ingredients';
 
@@ -39,7 +40,11 @@ export default function SuggestionScreen() {
         setDinner(d);
         setShown((list) => [...list, d.name]);
       })
-      .catch((err: Error) => active && setErrorText(err.message));
+      .catch((err: Error) => {
+        if (!active) return;
+        if (err instanceof LimitReachedError) router.replace('/limit');
+        else setErrorText(err.message);
+      });
     return () => {
       active = false;
     };
@@ -91,6 +96,8 @@ export default function SuggestionScreen() {
             label="Cook this"
             onPress={() => {
               setChosenDinner(dinner);
+              // This dinner is decided: the next scan starts a new one.
+              clearDecision();
               router.push('/cooking');
             }}
           />

@@ -7,6 +7,7 @@ import { Icon } from '@/components/icon';
 import { Screen, ScreenHeader } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
 import { useTheme } from '@/hooks/use-theme';
+import { LimitReachedError } from '@/lib/allowance';
 import { detectIngredients, type Ingredient } from '@/lib/ingredients';
 
 export default function ConfirmScreen() {
@@ -34,6 +35,10 @@ export default function ConfirmScreen() {
       })
       .catch((err: Error) => {
         if (!active) return;
+        if (err instanceof LimitReachedError) {
+          router.replace('/limit');
+          return;
+        }
         setErrorText(err.message);
         setStatus('error');
       });

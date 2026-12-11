@@ -4,9 +4,6 @@
  * the `decide-dinner` Edge Function. Do not build features on top of it.
  */
 
-export const FREE_DECISIONS_PER_WEEK = 3;
-export const placeholderDecisionsLeft = 2;
-
 export type Dinner = {
   name: string;
   shortName: string;

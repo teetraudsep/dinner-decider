@@ -1,5 +1,5 @@
-import { router } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { router, useFocusEffect } from 'expo-router';
+import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, StyleSheet, TextInput, View } from 'react-native';
 
 import { Button } from '@/components/button';
@@ -8,6 +8,7 @@ import { Screen, ScreenHeader, goBack } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
 import { useTheme } from '@/hooks/use-theme';
 import { useAuth } from '@/lib/auth';
+import { listFamily } from '@/lib/family';
 import { DEFAULT_PROFILE, loadProfile, parseList, saveProfile, type Profile } from '@/lib/profile';
 import { supabase } from '@/lib/supabase';
 
@@ -35,7 +36,10 @@ export default function ProfileScreen() {
 
   const [loaded, setLoaded] = useState(false);
   const [saving, setSaving] = useState(false);
+  // Kept only so saving doesn't change it. How many to cook for now comes from the
+  // family members switched on for tonight.
   const [people, setPeople] = useState(d.householdSize);
+  const [familyCount, setFamilyCount] = useState<number | null>(null);
   const [avoid, setAvoid] = useState(d.pickyEaters);
   const [allergies, setAllergies] = useState('');
   const [time, setTime] = useState<string>(timeLabel(d.weeknightMinutes));
@@ -58,6 +62,19 @@ export default function ProfileScreen() {
       .catch((e) => Alert.alert('Could not load your profile', errorText(e)))
       .finally(() => setLoaded(true));
   }, [userId]);
+
+  // Refresh the family count whenever this screen shows (e.g. after editing the family).
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      listFamily()
+        .then((list) => active && setFamilyCount(list.length))
+        .catch(() => active && setFamilyCount(null));
+      return () => {
+        active = false;
+      };
+    }, []),
+  );
 
   const save = async () => {
     if (!userId) return;
@@ -106,29 +123,20 @@ export default function ProfileScreen() {
         />
       }>
       <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.line }]}>
-        <View style={[styles.cardRow, divider]}>
-          <ThemedText style={styles.rowLabel}>People</ThemedText>
-          <View style={styles.stepper}>
-            <StepperButton
-              label="−"
-              a11y="Fewer people"
-              onPress={() => setPeople((n) => Math.max(1, n - 1))}
-            />
-            <ThemedText style={styles.count}>{people}</ThemedText>
-            <StepperButton
-              label="+"
-              a11y="More people"
-              onPress={() => setPeople((n) => Math.min(12, n + 1))}
-            />
-          </View>
-        </View>
         <Pressable
           accessibilityRole="button"
           onPress={() => router.push('/family')}
           style={[styles.cardRow, divider]}>
-          <ThemedText style={styles.rowLabel}>Family members</ThemedText>
+          <View>
+            <ThemedText style={styles.rowLabel}>Family members</ThemedText>
+            {familyCount ? (
+              <ThemedText type="caption" color="ink2">
+                {familyCount === 1 ? '1 person' : `${familyCount} people`}
+              </ThemedText>
+            ) : null}
+          </View>
           <ThemedText type="small" color="green" style={styles.link}>
-            Edit each person ›
+            {familyCount ? 'Edit ›' : 'Add people ›'}
           </ThemedText>
         </Pressable>
         <View style={[styles.field, divider]}>
@@ -232,28 +240,6 @@ export default function ProfileScreen() {
   );
 }
 
-function StepperButton({
-  label,
-  a11y,
-  onPress,
-}: {
-  label: string;
-  a11y: string;
-  onPress: () => void;
-}) {
-  const theme = useTheme();
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={a11y}
-      onPress={onPress}
-      hitSlop={6}
-      style={[styles.stepButton, { borderColor: theme.line3, backgroundColor: theme.surface }]}>
-      <ThemedText style={styles.stepLabel}>{label}</ThemedText>
-    </Pressable>
-  );
-}
-
 const styles = StyleSheet.create({
   loading: { marginTop: 48 },
   account: { alignItems: 'center', marginTop: 8 },
@@ -274,29 +260,6 @@ const styles = StyleSheet.create({
   },
   link: {
     fontWeight: 500,
-  },
-  stepper: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 14,
-  },
-  count: {
-    fontSize: 18,
-    fontWeight: 700,
-    minWidth: 20,
-    textAlign: 'center',
-  },
-  stepButton: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  stepLabel: {
-    fontSize: 18,
-    lineHeight: 22,
   },
   field: {
     paddingVertical: 10,

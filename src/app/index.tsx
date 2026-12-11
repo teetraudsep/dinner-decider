@@ -1,12 +1,13 @@
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
+import { useCallback, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Icon } from '@/components/icon';
 import { ThemedText } from '@/components/themed-text';
 import { ScreenPadding } from '@/constants/theme';
-import { FREE_DECISIONS_PER_WEEK, placeholderDecisionsLeft } from '@/data/placeholder';
 import { useTheme } from '@/hooks/use-theme';
+import { allowanceLine, getAllowance, type Allowance } from '@/lib/allowance';
 
 /** "Thursday evening" */
 function greeting(now = new Date()) {
@@ -18,7 +19,21 @@ function greeting(now = new Date()) {
 
 export default function HomeScreen() {
   const theme = useTheme();
-  const left = placeholderDecisionsLeft;
+  const [allowance, setAllowance] = useState<Allowance | null>(null);
+
+  // Refresh the trial / free-dinner line every time Home comes back on screen.
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      getAllowance().then((a) => active && setAllowance(a));
+      return () => {
+        active = false;
+      };
+    }, []),
+  );
+
+  // The server checks again on every scan; this just saves a wasted photo session.
+  const canDecide = allowance?.can_decide ?? true;
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: theme.bg }]}>
@@ -42,7 +57,7 @@ export default function HomeScreen() {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="What's for dinner? Take photos of your fridge"
-          onPress={() => router.push(left > 0 ? '/capture' : '/limit')}
+          onPress={() => router.push(canDecide ? '/capture' : '/limit')}
           style={({ pressed }) => [
             styles.bigCircle,
             { backgroundColor: theme.accent },
@@ -60,7 +75,7 @@ export default function HomeScreen() {
 
       <View style={styles.bottom}>
         <ThemedText type="small" color="ink2" style={styles.textCenter}>
-          {left} of {FREE_DECISIONS_PER_WEEK} free dinners left this week
+          {allowanceLine(allowance)}
         </ThemedText>
         <Pressable
           accessibilityRole="button"
