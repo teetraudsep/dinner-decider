@@ -11,6 +11,8 @@ export type Profile = {
   favoriteCuisines: string[];
   /** 0 = comfort food only … 4 = very adventurous */
   adventurousness: number;
+  /** Recipe measurements: metric (g, ml, °C) or US (cups, oz, lb, °F). */
+  units: 'metric' | 'us';
 };
 
 /** A row of the `profiles` table (see supabase/migrations). */
@@ -22,6 +24,7 @@ type ProfileRow = {
   spice_level: Profile['spiceLevel'];
   favorite_cuisines: string[];
   adventurousness: number;
+  units: Profile['units'];
 };
 
 export const DEFAULT_PROFILE: Profile = {
@@ -32,10 +35,11 @@ export const DEFAULT_PROFILE: Profile = {
   spiceLevel: 'mild',
   favoriteCuisines: [],
   adventurousness: 1,
+  units: 'metric',
 };
 
 const COLUMNS =
-  'household_size, picky_eaters, allergies, weeknight_minutes, spice_level, favorite_cuisines, adventurousness';
+  'household_size, picky_eaters, allergies, weeknight_minutes, spice_level, favorite_cuisines, adventurousness, units';
 
 /** Load the signed-in user's profile. Row-level security only returns their own row. */
 export async function loadProfile(userId: string): Promise<Profile> {
@@ -56,6 +60,7 @@ export async function loadProfile(userId: string): Promise<Profile> {
     spiceLevel: data.spice_level,
     favoriteCuisines: data.favorite_cuisines,
     adventurousness: data.adventurousness,
+    units: data.units === 'us' ? 'us' : 'metric',
   };
 }
 
@@ -70,6 +75,7 @@ export async function saveProfile(userId: string, profile: Profile): Promise<voi
     spice_level: profile.spiceLevel,
     favorite_cuisines: profile.favoriteCuisines,
     adventurousness: profile.adventurousness,
+    units: profile.units,
   };
   const { error } = await supabase.from('profiles').upsert(row);
   if (error) throw error;

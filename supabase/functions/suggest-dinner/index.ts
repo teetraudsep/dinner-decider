@@ -56,6 +56,8 @@ type Profile = {
   spice_level: 'mild' | 'medium' | 'hot';
   favorite_cuisines: string[];
   adventurousness: number;
+  /** Recipe measurements. Missing on databases that haven't run the units SQL yet. */
+  units?: 'metric' | 'us';
 };
 
 const DEFAULT_PROFILE: Profile = {
@@ -66,6 +68,11 @@ const DEFAULT_PROFILE: Profile = {
   spice_level: 'mild',
   favorite_cuisines: [],
   adventurousness: 1,
+};
+
+const UNITS: Record<string, string> = {
+  metric: 'metric: grams, kilograms, ml, litres, °C (in ingredients, shopping list and steps)',
+  us: 'US: cups, tablespoons, teaspoons, ounces, pounds, °F (in ingredients, shopping list and steps)',
 };
 
 const ADVENTURE = [
@@ -249,7 +256,7 @@ Rules, most important first:
 2. Always suggest a dinner. Build it mainly from what they have. If the kitchen alone is not enough for a proper dinner, add what is missing to the shopping list (ideally three items or fewer, cheap and easy to find) and list those in "toBuy" and in "ingredients" too. Assume basic staples: salt, pepper, cooking oil, water (unless an allergy rules them out).
 3. Fit the evening: total time within their weeknight cooking time; one pan or tray when possible; amounts for the whole household.
 4. Respect picky eaters, what each person eating tonight likes and won't eat, spice level, favourite cuisines and how adventurous they are. Aim for one dish everyone at the table will eat.
-5. Write for a tired parent: short plain steps (4 to 7), each one sentence or two, metric units and °C.
+5. Write for a tired parent: short plain steps (4 to 7), each one sentence or two, using the measurements given under Household for every amount and temperature.
 6. Do not suggest any dish listed under "Already suggested".
 7. Learn from "Past dinners": never suggest a dish they rated badly or marked "Not again" (or anything very close to it), and take their notes to heart (for example "too spicy"). Avoid repeating anything they cooked in the last 3 days. Dishes they loved may come back now and then, or inspire something similar.`;
 
@@ -288,6 +295,7 @@ function userMessage(
     `- Spice level: ${profile.spice_level}`,
     `- Favourite cuisines: ${profile.favorite_cuisines.length ? profile.favorite_cuisines.join(', ') : 'no preference'}`,
     `- Style: ${ADVENTURE[profile.adventurousness] ?? ADVENTURE[1]}`,
+    `- Measurements: ${UNITS[profile.units ?? 'metric'] ?? UNITS.metric}`,
   ];
   if (eaters.length) lines.push('', "## Who's eating tonight", ...eaters.map(memberLine));
   lines.push(
@@ -533,7 +541,7 @@ Deno.serve(async (req) => {
   // 3. Their household profile (only their own row is visible to them).
   const { data: row, error: profileError } = await supabase
     .from('profiles')
-    .select('household_size, picky_eaters, allergies, weeknight_minutes, spice_level, favorite_cuisines, adventurousness')
+    .select('*') // every column, so it works whether or not the units column exists yet
     .eq('id', userData.user.id)
     .maybeSingle<Profile>();
   if (profileError) {
