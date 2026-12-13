@@ -10,6 +10,8 @@ export type CookedDinner = {
   tags: string[];
   note: string;
   cookedAt: Date;
+  /** Hearted as a favourite (Premium). */
+  favorite: boolean;
 };
 
 export type Rating = { stars: number; tags: string[]; note: string };
@@ -21,9 +23,14 @@ type Row = {
   tags: string[];
   note: string;
   cooked_at: string;
+  favorite?: boolean;
 };
 
-const COLUMNS = 'id, name, stars, tags, note, cooked_at';
+const BASE_COLUMNS = 'id, name, stars, tags, note, cooked_at';
+const COLUMNS = `${BASE_COLUMNS}, favorite`;
+
+/** True if the favourites SQL hasn't been run yet (no "favorite" column). */
+const noFavoriteColumn = (e: { message?: string } | null) => !!e && /favorite/.test(e.message ?? '');
 
 const fromRow = (r: Row): CookedDinner => ({
   id: r.id,
@@ -32,6 +39,7 @@ const fromRow = (r: Row): CookedDinner => ({
   tags: r.tags,
   note: r.note,
   cookedAt: new Date(r.cooked_at),
+  favorite: r.favorite ?? false,
 });
 
 /** Save that the family cooked this dinner (not rated yet). Returns the new row's id. */
@@ -60,25 +68,44 @@ export async function rateDinner(id: string, rating: Rating): Promise<void> {
 }
 
 export async function getCookedDinner(id: string): Promise<CookedDinner | null> {
-  const { data, error } = await supabase
-    .from('cooked_dinners')
-    .select(COLUMNS)
-    .eq('id', id)
-    .maybeSingle<Row>();
+  const query = (columns: string) =>
+    supabase.from('cooked_dinners').select(columns).eq('id', id).maybeSingle<Row>();
+  let { data, error } = await query(COLUMNS);
+  if (noFavoriteColumn(error)) ({ data, error } = await query(BASE_COLUMNS));
   if (error) throw error;
   return data ? fromRow(data) : null;
 }
 
 /** The latest dinners, newest first (row-level security returns only the user's own). */
 export async function listCookedDinners(limit = 50): Promise<CookedDinner[]> {
-  const { data, error } = await supabase
-    .from('cooked_dinners')
-    .select(COLUMNS)
-    .order('cooked_at', { ascending: false })
-    .limit(limit)
-    .returns<Row[]>();
+  const query = (columns: string) =>
+    supabase
+      .from('cooked_dinners')
+      .select(columns)
+      .order('cooked_at', { ascending: false })
+      .limit(limit)
+      .returns<Row[]>();
+  let { data, error } = await query(COLUMNS);
+  if (noFavoriteColumn(error)) ({ data, error } = await query(BASE_COLUMNS));
   if (error) throw error;
   return (data ?? []).map(fromRow);
+}
+
+/** Thrown when a free user tries to heart a dinner. */
+export class FavoritesNeedPremiumError extends Error {
+  constructor() {
+    super('Favourites are part of Premium.');
+    this.name = 'FavoritesNeedPremiumError';
+  }
+}
+
+/** Heart or un-heart a past dinner. The database only lets Premium users heart one. */
+export async function setFavorite(id: string, favorite: boolean): Promise<void> {
+  const { error } = await supabase.from('cooked_dinners').update({ favorite }).eq('id', id);
+  if (error) {
+    if (/part of Premium/.test(error.message)) throw new FavoritesNeedPremiumError();
+    throw error;
+  }
 }
 
 /** "Today", "Yesterday", "Mon", or "3 Dec" for older dinners. */
