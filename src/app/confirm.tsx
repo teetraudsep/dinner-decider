@@ -139,7 +139,7 @@ export default function ConfirmScreen() {
           {!photos && !items.length
             ? 'Type what you have, then tap + Add.'
             : items.length
-              ? 'Tap anything you want to use for sure. Remove anything wrong.'
+              ? 'Tap ☆ on anything you want to use for sure. Tap ✕ to remove.'
               : 'We could not spot any food. Type what you have below.'}
         </ThemedText>
       )}
@@ -183,18 +183,24 @@ export default function ConfirmScreen() {
               ? { backgroundColor: theme.chip, borderColor: theme.green, borderWidth: 2 }
               : { backgroundColor: theme.surface, borderColor: theme.line },
           ]}>
-          {/* Name, amount and MAYBE wrap onto a second line when long; the ✕ keeps its place. */}
+          {/* ☆ on the left: tap to make sure the dinner uses it (fills in ★). */}
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={`${item.name}: ${item.must ? 'will be used for sure' : 'tap to use for sure'}`}
+            accessibilityLabel={item.must ? `${item.name} will be used for sure` : `Use ${item.name} for sure`}
             accessibilityState={{ selected: !!item.must }}
             onPress={() => toggleMust(item.name)}
+            style={styles.star}>
+            <Icon
+              name={item.must ? 'starFilled' : 'star'}
+              color={item.must ? theme.green : theme.ink3}
+              size={22}
+            />
+          </Pressable>
+          {/* Name, amount and MAYBE wrap onto a second line when long; the ✕ keeps its place. */}
+          <Pressable
+            accessible={false}
+            onPress={() => toggleMust(item.name)}
             style={styles.text}>
-            {item.must ? (
-              <ThemedText type="caption" color="chipText" style={styles.must}>
-                ★ MUST USE
-              </ThemedText>
-            ) : null}
             <ThemedText style={styles.name}>{item.name}</ThemedText>
             {item.qty ? (
               <ThemedText type="caption" color="ink3">
@@ -207,6 +213,11 @@ export default function ConfirmScreen() {
                 color="maybeText"
                 style={[styles.maybe, { backgroundColor: theme.maybeBg }]}>
                 MAYBE
+              </ThemedText>
+            ) : null}
+            {item.must ? (
+              <ThemedText type="caption" color="chipText" style={styles.must}>
+                MUST USE
               </ThemedText>
             ) : null}
           </Pressable>
@@ -246,11 +257,11 @@ const styles = StyleSheet.create({
     minHeight: 52,
     borderRadius: 14,
     borderWidth: 1,
-    paddingLeft: 16,
+    paddingLeft: 4,
     paddingRight: 4,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 4,
   },
   text: {
     flex: 1,
@@ -276,6 +287,13 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
     borderRadius: 8,
     overflow: 'hidden',
+  },
+  star: {
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
   },
   remove: {
     flexShrink: 0,
