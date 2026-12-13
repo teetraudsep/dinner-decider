@@ -205,6 +205,7 @@ type Dinner = {
   minutes: number;
   serves: number;
   spice: 'Mild' | 'Medium' | 'Hot';
+  cuisine?: string;
   why: string;
   toBuy: string;
   uses: string;
@@ -233,6 +234,7 @@ const OUTPUT_SCHEMA = {
     minutes: { type: 'integer', description: 'Total time from start to table.' },
     serves: { type: 'integer' },
     spice: { type: 'string', enum: ['Mild', 'Medium', 'Hot'] },
+    cuisine: { type: 'string', description: 'The cuisine in one or two words, e.g. "Italian" or "Thai".' },
     why: { type: 'string', description: 'One or two friendly sentences on why this fits tonight.' },
     toBuy: { type: 'string', description: '"Nothing to buy." or a short list of what is missing.' },
     uses: { type: 'string', description: 'Ingredients with amounts, separated by " · ".' },
@@ -254,7 +256,7 @@ const OUTPUT_SCHEMA = {
         'Two to four plain English words to find a stock food photo that looks like this dish, e.g. "lemon chicken broccoli" or "vegetable stir fry". No brand names.',
     },
   },
-  required: ['name', 'shortName', 'minutes', 'serves', 'spice', 'why', 'toBuy', 'uses', 'steps', 'ingredients', 'buy', 'photoSearch'],
+  required: ['name', 'shortName', 'minutes', 'serves', 'spice', 'cuisine', 'why', 'toBuy', 'uses', 'steps', 'ingredients', 'buy', 'photoSearch'],
   additionalProperties: false,
 };
 

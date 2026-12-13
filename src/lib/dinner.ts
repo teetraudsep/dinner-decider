@@ -11,6 +11,8 @@ export type Dinner = {
   minutes: number;
   serves: number;
   spice: 'Mild' | 'Medium' | 'Hot';
+  /** e.g. "Italian". Missing on dinners made before it was added. */
+  cuisine?: string;
   why: string;
   toBuy: string;
   uses: string;
