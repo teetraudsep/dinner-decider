@@ -25,11 +25,11 @@ const MAX_TOTAL_BYTES = 22 * 1024 * 1024; // keeps the whole request under Claud
 const apiKey = Deno.env.get('ANTHROPIC_API_KEY');
 const anthropic = apiKey ? new Anthropic({ apiKey }) : null;
 
-// Which Claude model reads the photos. Sonnet is about half the price of Opus and
-// good at spotting food. To try another model without changing code, add the
-// Supabase secret DETECT_MODEL (for example claude-haiku-5-5, about 20 times
-// cheaper than Sonnet, or claude-opus-5-5); delete the secret to go back.
-const MODEL = Deno.env.get('DETECT_MODEL')?.trim() || 'claude-sonnet-5-5';
+// Which Claude model reads the photos. Haiku is about 20 times cheaper than
+// Sonnet, which keeps the free dinners affordable. To try another model without
+// changing code, add the Supabase secret DETECT_MODEL (for example
+// claude-sonnet-5-5 if Haiku misses food, or claude-opus-5-5); delete it to go back.
+const MODEL = Deno.env.get('DETECT_MODEL')?.trim() || 'claude-haiku-5-5';
 // Haiku has no server-side fallback, so only send that option to other models.
 const FALLBACK = MODEL.startsWith('claude-haiku')
   ? {}

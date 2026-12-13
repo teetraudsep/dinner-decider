@@ -106,10 +106,11 @@ automatically. Nothing to set up, and that key never goes into the app.
 
 ## Which Claude model picks the dinner
 
-By default this function uses **Claude Sonnet 5.5**, about half the price of Opus.
+By default this function uses **Claude Haiku 5.5**, about 20 times cheaper than Sonnet.
 To try another model without changing code: Supabase Dashboard → **Edge Functions** →
-**Secrets** → add `SUGGEST_MODEL` with `claude-opus-5-5` (the most capable, and the most
-expensive) or `claude-haiku-5-5` (the cheapest). Delete the secret to go back to Sonnet.
+**Secrets** → add `SUGGEST_MODEL` with `claude-sonnet-5-5` (better recipes, 20 times the
+price) or `claude-opus-5-5` (the most capable, and the most expensive). Delete the secret
+to go back to Haiku.
 The allergy checks above run the same way whichever model you choose.
 
 ## Weekly planner (Premium)

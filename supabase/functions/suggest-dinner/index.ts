@@ -38,11 +38,11 @@ const MAX_PAST = 30;
 const apiKey = Deno.env.get('ANTHROPIC_API_KEY');
 const anthropic = apiKey ? new Anthropic({ apiKey }) : null;
 
-// Which Claude model picks the dinner. Sonnet is about half the price of Opus.
-// To try another model without changing code, add the Supabase secret
-// SUGGEST_MODEL (for example claude-opus-5-5 or claude-haiku-5-5); delete the
+// Which Claude model picks the dinner. Haiku is about 20 times cheaper than
+// Sonnet. To try another model without changing code, add the Supabase secret
+// SUGGEST_MODEL (for example claude-sonnet-5-5 or claude-opus-5-5); delete the
 // secret to go back. The allergy checks below run the same whatever the model.
-const MODEL = Deno.env.get('SUGGEST_MODEL')?.trim() || 'claude-sonnet-5-5';
+const MODEL = Deno.env.get('SUGGEST_MODEL')?.trim() || 'claude-haiku-5-5';
 // Haiku has no server-side fallback, so only send that option to other models.
 const FALLBACK = MODEL.startsWith('claude-haiku')
   ? {}
