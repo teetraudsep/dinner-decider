@@ -56,7 +56,7 @@ export default function CookingScreen() {
 
       <View style={styles.steps} accessibilityRole="list">
         {dinner.steps.map((step, i) => (
-          <View key={step} style={styles.step}>
+          <View key={`${i}-${step}`} style={styles.step}>
             <View style={[styles.badge, { backgroundColor: theme.badge }]}>
               <ThemedText color="onAccent" style={styles.badgeText}>
                 {i + 1}

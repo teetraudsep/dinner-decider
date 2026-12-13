@@ -235,11 +235,11 @@ function PremiumPlanner({ state, setPlan }: { state: State; setPlan: (plan: Meal
       {plan.shopping.length === 0 ? (
         <ThemedText color="ink2">Nothing to buy this week.</ThemedText>
       ) : (
-        plan.shopping.map((item) => {
+        plan.shopping.map((item, index) => {
           const bought = plan.checked.includes(item);
           return (
             <Pressable
-              key={item}
+              key={`${index}-${item}`}
               accessibilityRole="checkbox"
               accessibilityState={{ checked: bought }}
               accessibilityLabel={item}

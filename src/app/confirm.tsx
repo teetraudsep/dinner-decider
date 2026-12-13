@@ -47,8 +47,15 @@ export default function ConfirmScreen() {
       .then((found) => {
         if (!active) return;
         setItems((list) => {
+          // Several photos can show the same food: keep each name once.
           const seen = new Set(list.map((i) => i.name.toLowerCase()));
-          return [...list, ...found.filter((i) => !seen.has(i.name.toLowerCase()))];
+          const fresh = found.filter((i) => {
+            const key = i.name.trim().toLowerCase();
+            if (!key || seen.has(key)) return false;
+            seen.add(key);
+            return true;
+          });
+          return [...list, ...fresh];
         });
         setStatus('done');
       })
@@ -131,9 +138,9 @@ export default function ConfirmScreen() {
         </ThemedText>
       )}
 
-      {items.map((item) => (
+      {items.map((item, index) => (
         <View
-          key={item.name}
+          key={`${index}-${item.name}`}
           style={[styles.row, { backgroundColor: theme.surface, borderColor: theme.line }]}>
           <ThemedText style={styles.name}>{item.name}</ThemedText>
           {item.qty ? (
