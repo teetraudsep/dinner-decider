@@ -1,7 +1,7 @@
 import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Alert, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -9,6 +9,7 @@ import { FoodLoader } from '@/components/food-loader';
 import { Icon } from '@/components/icon';
 import { BackButton } from '@/components/screen';
 import { CameraColors as C, Colors } from '@/constants/theme';
+import { hasAiConsent } from '@/lib/account';
 import { useAuth } from '@/lib/auth';
 import { MAX_PHOTOS, uploadPhoto, type LocalPhoto } from '@/lib/ingredients';
 
@@ -38,6 +39,14 @@ export default function CaptureScreen() {
   const [uploading, setUploading] = useState(false);
 
   const roomLeft = MAX_PHOTOS - photos.length;
+
+  // Nothing goes to the AI until the user has said OK once (Apple guideline 5.1.2(i)).
+  useEffect(() => {
+    if (!session) return;
+    hasAiConsent(session.user.id).then((ok) => {
+      if (!ok) router.replace({ pathname: '/ai-consent', params: planFor ? { for: planFor } : {} });
+    });
+  }, [session, planFor]);
 
   const addAssets = (result: ImagePicker.ImagePickerResult) => {
     if (result.canceled) return;

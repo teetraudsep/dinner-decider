@@ -10,6 +10,7 @@ import { Screen, ScreenHeader, goBack } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
 import { ALL_CUISINES, MAX_CUISINES, POPULAR_CUISINES } from '@/constants/cuisines';
 import { useTheme } from '@/hooks/use-theme';
+import { deleteAccount } from '@/lib/account';
 import { useAuth } from '@/lib/auth';
 import { listFamily } from '@/lib/family';
 import { DEFAULT_PROFILE, loadProfile, parseList, saveProfile, type Profile } from '@/lib/profile';
@@ -100,6 +101,33 @@ export default function ProfileScreen() {
   const [mood, setMood] = useState(d.adventurousness);
   const [units, setUnits] = useState<string>(unitsLabel(d.units));
   const [search, setSearch] = useState('');
+  const [deleting, setDeleting] = useState(false);
+
+  // Apple requires in-app account deletion. Two clear steps, so it can't happen by accident.
+  const confirmDelete = () => {
+    if (!userId) return;
+    Alert.alert(
+      'Delete your account?',
+      'This deletes your household settings, family, past dinners, plans and photos for good. It cannot be undone.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete account',
+          style: 'destructive',
+          onPress: async () => {
+            setDeleting(true);
+            try {
+              // Signs out when done, which takes the app back to the sign-in screen.
+              await deleteAccount(userId);
+            } catch (e) {
+              setDeleting(false);
+              Alert.alert('Could not delete your account', (e as Error).message);
+            }
+          },
+        },
+      ],
+    );
+  };
 
   useEffect(() => {
     if (!userId) return;
@@ -341,6 +369,12 @@ export default function ProfileScreen() {
           Signed in as {session?.user.email ?? 'Apple ID'}
         </ThemedText>
         <Button label="Sign out" variant="link" onPress={() => supabase.auth.signOut()} />
+        <Button
+          label={deleting ? 'Deleting…' : 'Delete account'}
+          variant="link"
+          disabled={deleting}
+          onPress={confirmDelete}
+        />
       </View>
     </Screen>
   );

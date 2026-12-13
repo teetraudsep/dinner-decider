@@ -40,8 +40,8 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "Dinner Decider looks at photos of your fridge and pantry to see what food you have.",
-          "cameraPermission": "Dinner Decider takes photos of your fridge and pantry to see what food you have.",
+          "photosPermission": "Dinner Decider uses photos you choose of your fridge and pantry to see what food you have, and photos of dinners you cooked to show in your past dinners.",
+          "cameraPermission": "Dinner Decider uses the camera to photograph your fridge and pantry, so it can see what food you have and suggest a dinner. You can also photograph a dinner you cooked.",
           "microphonePermission": false
         }
       ]
