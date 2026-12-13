@@ -13,7 +13,9 @@ import { detectIngredients, type Ingredient } from '@/lib/ingredients';
 export default function ConfirmScreen() {
   const theme = useTheme();
   // Storage paths of the photos the Capture screen just uploaded, comma-separated.
-  const { photos } = useLocalSearchParams<{ photos?: string }>();
+  // "week" when the photos are for the Weekly planner (Premium).
+  const { photos, for: planFor } = useLocalSearchParams<{ photos?: string; for?: string }>();
+  const forWeek = planFor === 'week';
   const [items, setItems] = useState<Ingredient[]>([]);
   const [draft, setDraft] = useState('');
   const [status, setStatus] = useState<'loading' | 'done' | 'error'>(photos ? 'loading' : 'done');
@@ -64,9 +66,12 @@ export default function ConfirmScreen() {
       gap={8}
       footer={
         <Button
-          label="Decide dinner"
+          label={forWeek ? 'Plan my week' : 'Decide dinner'}
           onPress={() =>
-            router.push({ pathname: '/suggestion', params: { ingredients: JSON.stringify(items) } })
+            router.push({
+              pathname: forWeek ? '/plan-week' : '/suggestion',
+              params: { ingredients: JSON.stringify(items) },
+            })
           }
           disabled={items.length === 0 || status === 'loading'}
         />

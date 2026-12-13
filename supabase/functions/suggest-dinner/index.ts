@@ -17,6 +17,10 @@
 // dinner a week). The app sends the dinner it is in the middle of as "decision", so
 // "Something else" doesn't count as a new dinner (up to 6 ideas per dinner).
 //
+// Weekly planner (Premium only): the app sends { ingredients, week: true } and gets
+// five dinners plus one combined shopping list, each checked against the allergies
+// the same way. The plan is saved in the meal_plans table.
+//
 // Dinner photo: after the dinner passes the allergy check, a matching food photo is
 // looked up on Pexels (free stock photos) with the secret PEXELS_API_KEY. If that
 // secret is missing or Pexels has nothing, the dinner simply comes back without a photo.
@@ -297,27 +301,76 @@ function userMessage(
   return lines.join('\n');
 }
 
-async function askClaude(messages: Anthropic.Beta.BetaMessageParam[]): Promise<Dinner | 'refused' | null> {
+async function askClaudeJson<T>(
+  system: string,
+  schema: Record<string, unknown>,
+  maxTokens: number,
+  messages: Anthropic.Beta.BetaMessageParam[],
+): Promise<T | 'refused' | null> {
   const response = await anthropic!.beta.messages.create({
     model: MODEL,
-    max_tokens: 8000,
+    max_tokens: maxTokens,
     // If Claude declines a request, the API retries it on a fallback model.
     ...FALLBACK,
     output_config: {
       effort: 'medium',
-      format: { type: 'json_schema', schema: OUTPUT_SCHEMA },
+      format: { type: 'json_schema', schema },
     },
-    system: SYSTEM,
+    system,
     messages,
   });
   if (response.stop_reason === 'refusal') return 'refused';
   const text = response.content.find((b) => b.type === 'text');
   try {
-    return JSON.parse(text && text.type === 'text' ? text.text : '') as Dinner;
+    return JSON.parse(text && text.type === 'text' ? text.text : '') as T;
   } catch {
     console.error('Unexpected reply', response.stop_reason, response.content);
     return null;
   }
+}
+
+function askClaude(messages: Anthropic.Beta.BetaMessageParam[]) {
+  return askClaudeJson<Dinner>(SYSTEM, OUTPUT_SCHEMA, 8000, messages);
+}
+
+// ---------- Weekly planner (Premium) ----------
+
+const WEEK_DAYS = 5;
+const MAX_SHOPPING = 60;
+
+const WEEK_SCHEMA = {
+  type: 'object',
+  properties: {
+    dinners: {
+      type: 'array',
+      items: OUTPUT_SCHEMA,
+      description: `Exactly ${WEEK_DAYS} different dinners, in the order to cook them.`,
+    },
+    shopping: {
+      type: 'array',
+      items: { type: 'string' },
+      description:
+        'One combined shopping list for the whole week: each item once, with a rough total amount, e.g. "Chicken thighs (600 g)". Empty if nothing is needed.',
+    },
+  },
+  required: ['dinners', 'shopping'],
+  additionalProperties: false,
+};
+
+const WEEK_SYSTEM = SYSTEM.replace(
+  'You pick ONE dinner for a busy family tonight, from the food they already have.',
+  `You plan ${WEEK_DAYS} weeknight dinners for a busy family, starting from the food they already have.`,
+) + `
+8. This is a plan for the week: ${WEEK_DAYS} different dinners with variety (not the same main ingredient or cuisine two nights in a row). Use fresh food that spoils quickly (fish, meat, soft vegetables, herbs) early in the week. For a week, the shopping list may be longer than three items, but keep it short and cheap. Each dinner's "toBuy" lists what that dinner needs from the shop; "shopping" combines them into one list, each item once, with total amounts. Leave basic staples and food already in the kitchen off the list.`;
+
+type WeekReply = { dinners: Dinner[]; shopping: string[] };
+
+/** A dinner from Claude that has every field the app needs. */
+function isCompleteDinner(d: unknown): d is Dinner {
+  const x = d as Partial<Dinner> | null;
+  return !!x && typeof x.name === 'string' && typeof x.shortName === 'string' &&
+    typeof x.minutes === 'number' && typeof x.toBuy === 'string' && typeof x.uses === 'string' &&
+    Array.isArray(x.steps) && Array.isArray(x.ingredients);
 }
 
 /** Every piece of text in the dinner, for the allergy check. */
@@ -468,7 +521,7 @@ Deno.serve(async (req) => {
   if (userError || !userData.user) return reply(401, { error: 'Please sign in.' });
 
   // 2. What food do they have?
-  let body: { ingredients?: unknown; skip?: unknown; decision?: unknown; recook?: unknown };
+  let body: { ingredients?: unknown; skip?: unknown; decision?: unknown; recook?: unknown; week?: unknown };
   try {
     body = await req.json();
   } catch {
@@ -572,8 +625,12 @@ Deno.serve(async (req) => {
   const pantry = ingredients.filter((i) => !findAllergen(i.name, rules));
   // If nothing on the list is safe, Claude plans a dinner from the shop instead.
 
-  // 5. Does the user have a dinner left? (Checked on the server, so the app can't skip it.)
   const userId = userData.user.id;
+
+  // Weekly planner: five dinners and one shopping list, for Premium users only.
+  if (body.week === true) return planWeek(userId, body.decision, profile, allergies, rules, eaters, pantry, past);
+
+  // 5. Does the user have a dinner left? (Checked on the server, so the app can't skip it.)
   const use = await useAllowance(userId, body.decision, 'suggestion');
   if (!use.ok) return use.response;
   const failed = async (status: number, payload: unknown) => {
@@ -623,3 +680,109 @@ Deno.serve(async (req) => {
 
   return failed(422, { error: "We couldn't find a dinner that is safe for your allergies this time. Please try again." });
 });
+
+/**
+ * Plan the week: Premium only. Every dinner gets the same allergy check as a single
+ * dinner; any dinner that fails is dropped, and if fewer than 3 are left Claude is
+ * asked once more. The plan is saved with the server key, so the app can't fake one.
+ */
+async function planWeek(
+  userId: string,
+  decision: unknown,
+  profile: Profile,
+  allergies: string[],
+  rules: AllergyRule[],
+  eaters: Member[],
+  pantry: { name: string; qty: string }[],
+  past: PastDinner[],
+): Promise<Response> {
+  const { data: ent, error: entError } = await admin
+    .from('entitlements')
+    .select('is_premium')
+    .eq('user_id', userId)
+    .maybeSingle<{ is_premium: boolean }>();
+  if (entError) {
+    console.error('Could not check Premium', entError);
+    return reply(500, { error: 'Something went wrong. Please try again.' });
+  }
+  if (!ent?.is_premium) {
+    return reply(402, { error: 'The weekly planner is part of Premium.', limit: 'premium' });
+  }
+
+  // Premium has no weekly limit, but a plan still counts toward the daily fair-use cap.
+  // The scan just before it sends its decision, so scan + plan count as one.
+  const use = await useAllowance(userId, decision, 'suggestion');
+  if (!use.ok) return use.response;
+  const failed = async (status: number, payload: unknown) => {
+    await refundAllowance(userId, use.decision, 'suggestion');
+    return reply(status, payload);
+  };
+
+  const question = userMessage(profile, allergies, eaters, pantry, [], past).replace(
+    'What should we have for dinner tonight?',
+    `Plan our dinners for the next ${WEEK_DAYS} days.`,
+  );
+  const messages: Anthropic.Beta.BetaMessageParam[] = [{ role: 'user', content: question }];
+  const avoid = wordsToAvoid(rules);
+  if (avoid) messages.push({ role: 'user', content: `## Words to avoid (allergies)\n${avoid}` });
+
+  const started = Date.now();
+  for (let attempt = 0; attempt < 2; attempt++) {
+    let week: WeekReply | 'refused' | null;
+    try {
+      week = await askClaudeJson<WeekReply>(WEEK_SYSTEM, WEEK_SCHEMA, 24000, messages);
+    } catch (err) {
+      console.error('Claude request failed', err);
+      return failed(502, { error: 'Could not plan your week right now. Please try again.' });
+    }
+    if (week === 'refused' || week === null || !Array.isArray(week.dinners)) {
+      return failed(502, { error: 'Could not plan your week right now. Please try again.' });
+    }
+
+    // Allergy rule, part 3, for every dinner and every shopping item.
+    const rejected: string[] = [];
+    const safe = week.dinners.filter(isCompleteDinner).filter((d) => {
+      const clash = findAllergen(dinnerText(d), rules);
+      if (clash) {
+        console.warn(`Rejected "${d.name}": contains "${clash.word}" (allergy: ${clash.allergy})`);
+        rejected.push(`"${d.name}" contains "${clash.word}" (allergy: ${clash.allergy})`);
+      }
+      return !clash;
+    }).slice(0, WEEK_DAYS);
+    const shopping = (Array.isArray(week.shopping) ? week.shopping : [])
+      .filter((s): s is string => typeof s === 'string' && s.trim() !== '')
+      .map((s) => s.trim().slice(0, 120))
+      .filter((s) => !findAllergen(s, rules))
+      .slice(0, MAX_SHOPPING);
+
+    if (safe.length >= 3) {
+      const photos = await Promise.all(safe.map(findPhoto));
+      const dinners = safe.map(({ photoSearch: _words, ...d }, i) => ({ ...d, photo: photos[i] }));
+      const { data: saved, error: saveError } = await admin
+        .from('meal_plans')
+        .insert({ user_id: userId, dinners, shopping })
+        .select('id, created_at')
+        .single<{ id: string; created_at: string }>();
+      if (saveError) {
+        console.error('Could not save the meal plan', saveError);
+        const missing = saveError.code === '42P01' || saveError.code === 'PGRST205';
+        return failed(500, {
+          error: missing ? 'The weekly planner is not set up yet.' : 'Could not save your plan. Please try again.',
+        });
+      }
+      return reply(200, { plan: { ...saved, dinners, shopping, checked: [] }, decision: use.decision });
+    }
+
+    // Too slow to try again safely within the function's time limit.
+    if (Date.now() - started > 60_000) break;
+    messages.push(
+      { role: 'assistant', content: JSON.stringify(week) },
+      {
+        role: 'user',
+        content: `Some of those dinners are not safe for this family: ${rejected.join('; ') || 'too few complete dinners'}. Plan the ${WEEK_DAYS} dinners again with nothing related to these allergies in any ingredient, sauce, step, garnish or shopping item, and do not write any word from "Words to avoid".`,
+      },
+    );
+  }
+
+  return failed(422, { error: "We couldn't plan a week that is safe for your allergies this time. Please try again." });
+}

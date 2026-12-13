@@ -90,3 +90,15 @@ To try another model without changing code: Supabase Dashboard → **Edge Functi
 **Secrets** → add `SUGGEST_MODEL` with `claude-opus-5-5` (the most capable, and the most
 expensive) or `claude-haiku-5-5` (the cheapest). Delete the secret to go back to Sonnet.
 The allergy checks above run the same way whichever model you choose.
+
+## Weekly planner (Premium)
+
+With `{ "ingredients": [...], "week": true }` the function plans five dinners plus one
+combined shopping list, for Premium users only (others get a 402 with `limit: "premium"`).
+Every dinner gets the same allergy check; unsafe dinners are dropped, and Claude is asked
+again if fewer than three are left. The plan is saved in `meal_plans`.
+
+To switch it on:
+
+1. Run `supabase/migrations/20261216000000_create_meal_plans.sql` in the SQL Editor.
+2. Redeploy this function (paste `index.ts` again).

@@ -1,6 +1,6 @@
 import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { ActivityIndicator, Alert, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -31,6 +31,8 @@ const PICKER_OPTIONS: ImagePicker.ImagePickerOptions = {
  */
 export default function CaptureScreen() {
   const { session } = useAuth();
+  // "week" when opened from the Weekly planner: the photos plan the whole week.
+  const { for: planFor } = useLocalSearchParams<{ for?: string }>();
   const [photos, setPhotos] = useState<LocalPhoto[]>([]);
   const [uploading, setUploading] = useState(false);
 
@@ -77,7 +79,7 @@ export default function CaptureScreen() {
     setUploading(true);
     try {
       const paths = await Promise.all(photos.map((p) => uploadPhoto(session.user.id, p)));
-      router.push({ pathname: '/confirm', params: { photos: paths.join(',') } });
+      router.push({ pathname: '/confirm', params: { photos: paths.join(','), ...(planFor ? { for: planFor } : {}) } });
       setPhotos([]);
     } catch (err) {
       console.warn('Photo upload failed', err);

@@ -34,6 +34,7 @@ export default function HomeScreen() {
 
   // The server checks again on every scan; this just saves a wasted photo session.
   const canDecide = allowance?.can_decide ?? true;
+  const isPremium = allowance?.plan === 'premium';
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: theme.bg }]}>
@@ -89,14 +90,14 @@ export default function HomeScreen() {
         </Pressable>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Weekly planner, Premium"
+          accessibilityLabel={isPremium ? 'Weekly planner' : 'Weekly planner, Premium'}
           onPress={() => router.push('/planner')}
           style={[styles.row, { backgroundColor: theme.surface, borderColor: theme.line2 }]}>
           <View style={styles.rowLeft}>
             <Icon name="calendar" color={theme.ink} size={20} />
             <ThemedText style={styles.rowLabel}>Weekly planner</ThemedText>
           </View>
-          <Icon name="lock" color={theme.ink3} size={16} />
+          {isPremium ? null : <Icon name="lock" color={theme.ink3} size={16} />}
         </Pressable>
       </View>
     </SafeAreaView>

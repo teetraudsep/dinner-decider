@@ -49,7 +49,8 @@ export async function functionError(error: unknown, fallback: string): Promise<E
   if (error instanceof FunctionsHttpError) {
     const body = await error.context.json().catch(() => null);
     // 'daily_cap' (a fair-use cap) is shown as a normal message, not the Premium screen.
-    if (body?.limit === 'limit') return new LimitReachedError(body.error ?? fallback);
+    // 'premium': a Premium-only feature (the weekly planner) was asked for without Premium.
+    if (body?.limit === 'limit' || body?.limit === 'premium') return new LimitReachedError(body.error ?? fallback);
     if (body?.error) return new Error(body.error);
   }
   return new Error(fallback);
