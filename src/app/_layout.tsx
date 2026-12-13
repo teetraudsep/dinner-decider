@@ -50,6 +50,7 @@ function AppStack() {
           <Stack.Screen name="family" />
           <Stack.Screen name="family-member" />
           <Stack.Screen name="planner" />
+          <Stack.Screen name="plan-week" />
           <Stack.Screen name="limit" options={{ presentation: 'modal' }} />
         </Stack.Protected>
         <Stack.Protected guard={!session}>
