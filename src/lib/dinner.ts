@@ -51,6 +51,8 @@ export async function suggestDinner(
   skip: string[] = [],
   /** Cooking time for tonight only (15/30/45/60). Leave out to use the Household setting. */
   minutes?: number,
+  /** Main ingredient for tonight only, e.g. "chicken". Leave out for any. */
+  protein?: string,
 ): Promise<Dinner> {
   const { data, error } = await supabase.functions.invoke<{ dinner: Dinner; decision?: string | null }>(
     'suggest-dinner',
@@ -60,6 +62,7 @@ export async function suggestDinner(
         skip,
         decision: getDecision(),
         minutes,
+        protein,
       },
     },
   );

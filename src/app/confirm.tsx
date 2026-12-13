@@ -4,7 +4,7 @@ import { Pressable, StyleSheet, TextInput, View } from 'react-native';
 
 import { FoodLoader } from '@/components/food-loader';
 import { Button } from '@/components/button';
-import { Segmented } from '@/components/chip';
+import { Chip, Segmented } from '@/components/chip';
 import { Icon } from '@/components/icon';
 import { Screen, ScreenHeader } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
@@ -15,6 +15,7 @@ import { detectIngredients, type Ingredient } from '@/lib/ingredients';
 import { loadProfile } from '@/lib/profile';
 
 const TIMES = ['15 min', '30 min', '45 min', '60 min'] as const;
+const PROTEINS = ['Any', 'Beef', 'Pork', 'Chicken', 'Fish', 'Seafood', 'Vegetarian'];
 
 export default function ConfirmScreen() {
   const theme = useTheme();
@@ -31,6 +32,7 @@ export default function ConfirmScreen() {
   const { session } = useAuth();
   const userId = session?.user.id;
   const [time, setTime] = useState<string>('30 min');
+  const [protein, setProtein] = useState('Any');
 
   useEffect(() => {
     if (!userId || forWeek) return;
@@ -99,7 +101,11 @@ export default function ConfirmScreen() {
       pathname: forWeek ? '/plan-week' : '/suggestion',
       params: forWeek
         ? { ingredients: JSON.stringify(list) }
-        : { ingredients: JSON.stringify(list), minutes: String(parseInt(time, 10)) },
+        : {
+            ingredients: JSON.stringify(list),
+            minutes: String(parseInt(time, 10)),
+            protein: protein === 'Any' ? '' : protein.toLowerCase(),
+          },
     });
   };
   const hasDraft = draft.trim().length > 0;
@@ -203,6 +209,14 @@ export default function ConfirmScreen() {
         <View style={styles.timeGroup}>
           <ThemedText type="label">How much time do you have today?</ThemedText>
           <Segmented options={TIMES} value={time} onChange={setTime} />
+          <ThemedText type="label" style={styles.proteinLabel}>
+            Main ingredient
+          </ThemedText>
+          <View style={styles.chips}>
+            {PROTEINS.map((p) => (
+              <Chip key={p} label={p} selected={protein === p} onPress={() => setProtein(p)} />
+            ))}
+          </View>
         </View>
       )}
     </Screen>
@@ -261,6 +275,14 @@ const styles = StyleSheet.create({
   },
   addLabel: {
     marginTop: 10,
+  },
+  proteinLabel: {
+    marginTop: 10,
+  },
+  chips: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
   },
   timeGroup: {
     marginTop: 18,

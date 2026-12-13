@@ -786,7 +786,23 @@ Deno.serve(async (req) => {
     { role: 'user', content: userMessage(profile, allergies, eaters, pantry, skip, past) },
   ];
   const avoid = wordsToAvoid(rules);
+  // "Main ingredient tonight" from the app, for this dinner only. Allergies still win:
+  // a choice that clashes with an allergy is ignored.
+  const PROTEINS: Record<string, { ask: string; words: string }> = {
+    beef: { ask: 'Make beef the main ingredient tonight.', words: 'beef' },
+    pork: { ask: 'Make pork the main ingredient tonight.', words: 'pork' },
+    chicken: { ask: 'Make chicken the main ingredient tonight.', words: 'chicken' },
+    fish: { ask: 'Make fish the main ingredient tonight.', words: 'fish salmon cod' },
+    seafood: { ask: 'Make seafood (for example prawns or mussels) the main ingredient tonight.', words: 'seafood shrimp prawn mussel' },
+    vegetarian: { ask: 'Make it vegetarian tonight: no meat, chicken, fish or seafood.', words: '' },
+  };
+  const protein = PROTEINS[String((body as { protein?: unknown }).protein)];
+  const proteinAsk =
+    protein && !findAllergen(protein.words, rules)
+      ? `${protein.ask} If it isn't in our kitchen, put it on the shopping list.`
+      : '';
   const extra = [
+    proteinAsk,
     pantry.length === 0 ? 'Nothing in our kitchen is safe for us, so plan a dinner we can buy everything for.' : '',
     avoid ? `## Words to avoid (allergies)\n${avoid}` : '',
   ].filter(Boolean);
