@@ -4,7 +4,7 @@ import { Pressable, StyleSheet, TextInput, View } from 'react-native';
 
 import { FoodLoader } from '@/components/food-loader';
 import { Button } from '@/components/button';
-import { Chip, Segmented } from '@/components/chip';
+import { Segmented } from '@/components/chip';
 import { Icon } from '@/components/icon';
 import { Screen, ScreenHeader } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
@@ -15,7 +15,6 @@ import { detectIngredients, type Ingredient } from '@/lib/ingredients';
 import { loadProfile } from '@/lib/profile';
 
 const TIMES = ['15 min', '30 min', '45 min', '60 min'] as const;
-const PROTEINS = ['Any', 'Beef', 'Pork', 'Chicken', 'Fish', 'Seafood', 'Vegetarian'];
 
 export default function ConfirmScreen() {
   const theme = useTheme();
@@ -32,7 +31,6 @@ export default function ConfirmScreen() {
   const { session } = useAuth();
   const userId = session?.user.id;
   const [time, setTime] = useState<string>('30 min');
-  const [protein, setProtein] = useState('Any');
 
   useEffect(() => {
     if (!userId || forWeek) return;
@@ -76,6 +74,9 @@ export default function ConfirmScreen() {
   }, [photos, attempt]);
 
   const remove = (name: string) => setItems((list) => list.filter((i) => i.name !== name));
+  // Tap an ingredient to make sure tonight's dinner (or the week) uses it.
+  const toggleMust = (name: string) =>
+    setItems((list) => list.map((i) => (i.name === name ? { ...i, must: !i.must } : i)));
 
   /** The list with whatever is typed in the box added to it ("rice, garlic" → two items). */
   const withDraft = (): Ingredient[] => {
@@ -101,11 +102,7 @@ export default function ConfirmScreen() {
       pathname: forWeek ? '/plan-week' : '/suggestion',
       params: forWeek
         ? { ingredients: JSON.stringify(list) }
-        : {
-            ingredients: JSON.stringify(list),
-            minutes: String(parseInt(time, 10)),
-            protein: protein === 'Any' ? '' : protein.toLowerCase(),
-          },
+        : { ingredients: JSON.stringify(list), minutes: String(parseInt(time, 10)) },
     });
   };
   const hasDraft = draft.trim().length > 0;
@@ -139,7 +136,7 @@ export default function ConfirmScreen() {
       ) : (
         <ThemedText color="ink2" style={styles.intro}>
           {items.length || !photos
-            ? 'Remove anything wrong, add what we missed.'
+            ? 'Tap anything you want to use for sure. Remove anything wrong.'
             : 'We could not spot any food. Type what you have below.'}
         </ThemedText>
       )}
@@ -147,9 +144,24 @@ export default function ConfirmScreen() {
       {items.map((item, index) => (
         <View
           key={`${index}-${item.name}`}
-          style={[styles.row, { backgroundColor: theme.surface, borderColor: theme.line }]}>
+          style={[
+            styles.row,
+            item.must
+              ? { backgroundColor: theme.chip, borderColor: theme.green, borderWidth: 2 }
+              : { backgroundColor: theme.surface, borderColor: theme.line },
+          ]}>
           {/* Name, amount and MAYBE wrap onto a second line when long; the ✕ keeps its place. */}
-          <View style={styles.text}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`${item.name}: ${item.must ? 'will be used for sure' : 'tap to use for sure'}`}
+            accessibilityState={{ selected: !!item.must }}
+            onPress={() => toggleMust(item.name)}
+            style={styles.text}>
+            {item.must ? (
+              <ThemedText type="caption" color="chipText" style={styles.must}>
+                ★ MUST USE
+              </ThemedText>
+            ) : null}
             <ThemedText style={styles.name}>{item.name}</ThemedText>
             {item.qty ? (
               <ThemedText type="caption" color="ink3">
@@ -164,7 +176,7 @@ export default function ConfirmScreen() {
                 MAYBE
               </ThemedText>
             ) : null}
-          </View>
+          </Pressable>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={`Remove ${item.name}`}
@@ -209,14 +221,6 @@ export default function ConfirmScreen() {
         <View style={styles.timeGroup}>
           <ThemedText type="label">How much time do you have today?</ThemedText>
           <Segmented options={TIMES} value={time} onChange={setTime} />
-          <ThemedText type="label" style={styles.proteinLabel}>
-            Main ingredient
-          </ThemedText>
-          <View style={styles.chips}>
-            {PROTEINS.map((p) => (
-              <Chip key={p} label={p} selected={protein === p} onPress={() => setProtein(p)} />
-            ))}
-          </View>
         </View>
       )}
     </Screen>
@@ -254,6 +258,10 @@ const styles = StyleSheet.create({
     rowGap: 2,
     paddingVertical: 8,
   },
+  must: {
+    fontSize: 12,
+    fontWeight: 700,
+  },
   name: {
     fontWeight: 500,
     flexShrink: 1,
@@ -275,14 +283,6 @@ const styles = StyleSheet.create({
   },
   addLabel: {
     marginTop: 10,
-  },
-  proteinLabel: {
-    marginTop: 10,
-  },
-  chips: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
   },
   timeGroup: {
     marginTop: 18,

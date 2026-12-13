@@ -2,7 +2,7 @@ import { FunctionsFetchError } from '@supabase/supabase-js';
 
 import { clearDecision, functionError, getDecision } from '@/lib/allowance';
 import type { Dinner } from '@/lib/dinner';
-import type { Ingredient } from '@/lib/ingredients';
+import { toServer, type Ingredient } from '@/lib/ingredients';
 import { supabase } from '@/lib/supabase';
 
 /** A Premium plan: 3 to 7 dinners and one shopping list. Mirrors `meal_plans`. */
@@ -62,7 +62,7 @@ async function callPlanner(body: object, fallback: string, timeoutText: string):
 /** Ask the server (and Claude) to plan dinners from these ingredients. Premium only. */
 export async function planWeek(ingredients: Ingredient[], days = wantedDays): Promise<MealPlan> {
   const plan = await callPlanner(
-    { ingredients: ingredients.map(({ name, qty }) => ({ name, qty })), week: true, days, decision: getDecision() },
+    { ingredients: ingredients.map(toServer), week: true, days, decision: getDecision() },
     'Could not plan your week right now. Please try again.',
     'Planning took too long. Check your internet connection and try again.',
   );

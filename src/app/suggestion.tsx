@@ -16,7 +16,7 @@ import type { Ingredient } from '@/lib/ingredients';
 export default function SuggestionScreen() {
   const theme = useTheme();
   // The ingredients the user confirmed on the Confirm screen, as JSON.
-  const params = useLocalSearchParams<{ ingredients?: string; minutes?: string; protein?: string }>();
+  const params = useLocalSearchParams<{ ingredients?: string; minutes?: string }>();
   // "How much time tonight?" from the Confirm screen.
   const minutes = Number(params.minutes) || undefined;
   const ingredients = useMemo<Ingredient[]>(() => {
@@ -37,7 +37,7 @@ export default function SuggestionScreen() {
   useEffect(() => {
     if (ingredients.length === 0) return;
     let active = true;
-    suggestDinner(ingredients, shown, minutes, params.protein || undefined)
+    suggestDinner(ingredients, shown, minutes)
       .then((d) => {
         if (!active) return;
         setDinner(d);
