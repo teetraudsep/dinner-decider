@@ -179,6 +179,16 @@ export default function CaptureScreen() {
           <Text style={styles.doneText}>Done</Text>
         </Pressable>
       </View>
+
+      {photos.length === 0 ? (
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => router.push({ pathname: '/confirm', params: planFor ? { for: planFor } : {} })}
+          disabled={uploading}
+          style={styles.skip}>
+          <Text style={styles.skipText}>Skip photos, type ingredients instead</Text>
+        </Pressable>
+      ) : null}
     </SafeAreaView>
   );
 }
@@ -258,6 +268,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingBottom: 0,
   },
+  skip: { minHeight: 44, alignItems: 'center', justifyContent: 'center', marginTop: -6 },
+  skipText: { color: C.text, fontSize: 16, textDecorationLine: 'underline' },
   count: { marginLeft: 'auto', color: C.muted, fontSize: 14 },
   controls: {
     flexDirection: 'row',

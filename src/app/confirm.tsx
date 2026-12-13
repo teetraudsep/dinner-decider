@@ -112,7 +112,7 @@ export default function ConfirmScreen() {
 
   return (
     <Screen
-      header={<ScreenHeader title="Here's what we found" />}
+      header={<ScreenHeader title={photos ? "Here's what we found" : 'What do you have?'} />}
       gap={8}
       footer={
         <Button
@@ -138,9 +138,11 @@ export default function ConfirmScreen() {
         </View>
       ) : (
         <ThemedText color="ink2" style={styles.intro}>
-          {items.length || !photos
-            ? 'Remove anything wrong, add what we missed.'
-            : 'We could not spot any food. Type what you have below.'}
+          {!photos && !items.length
+            ? 'Type what you have, then tap + Add.'
+            : items.length
+              ? 'Remove anything wrong, add what we missed.'
+              : 'We could not spot any food. Type what you have below.'}
         </ThemedText>
       )}
 
