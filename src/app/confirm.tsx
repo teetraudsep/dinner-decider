@@ -74,6 +74,9 @@ export default function ConfirmScreen() {
   }, [photos, attempt]);
 
   const remove = (name: string) => setItems((list) => list.filter((i) => i.name !== name));
+  // Tap an ingredient to make sure tonight's dinner (or the week) uses it.
+  const toggleMust = (name: string) =>
+    setItems((list) => list.map((i) => (i.name === name ? { ...i, must: !i.must } : i)));
 
   /** The list with whatever is typed in the box added to it ("rice, garlic" → two items). */
   const withDraft = (): Ingredient[] => {
@@ -133,7 +136,7 @@ export default function ConfirmScreen() {
       ) : (
         <ThemedText color="ink2" style={styles.intro}>
           {items.length || !photos
-            ? 'Remove anything wrong, add what we missed.'
+            ? 'Tap anything you want to use for sure. Remove anything wrong.'
             : 'We could not spot any food. Type what you have below.'}
         </ThemedText>
       )}
@@ -141,9 +144,24 @@ export default function ConfirmScreen() {
       {items.map((item, index) => (
         <View
           key={`${index}-${item.name}`}
-          style={[styles.row, { backgroundColor: theme.surface, borderColor: theme.line }]}>
+          style={[
+            styles.row,
+            item.must
+              ? { backgroundColor: theme.chip, borderColor: theme.green, borderWidth: 2 }
+              : { backgroundColor: theme.surface, borderColor: theme.line },
+          ]}>
           {/* Name, amount and MAYBE wrap onto a second line when long; the ✕ keeps its place. */}
-          <View style={styles.text}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`${item.name}: ${item.must ? 'will be used for sure' : 'tap to use for sure'}`}
+            accessibilityState={{ selected: !!item.must }}
+            onPress={() => toggleMust(item.name)}
+            style={styles.text}>
+            {item.must ? (
+              <ThemedText type="caption" color="chipText" style={styles.must}>
+                ★ MUST USE
+              </ThemedText>
+            ) : null}
             <ThemedText style={styles.name}>{item.name}</ThemedText>
             {item.qty ? (
               <ThemedText type="caption" color="ink3">
@@ -158,7 +176,7 @@ export default function ConfirmScreen() {
                 MAYBE
               </ThemedText>
             ) : null}
-          </View>
+          </Pressable>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={`Remove ${item.name}`}
@@ -239,6 +257,10 @@ const styles = StyleSheet.create({
     columnGap: 10,
     rowGap: 2,
     paddingVertical: 8,
+  },
+  must: {
+    fontSize: 12,
+    fontWeight: 700,
   },
   name: {
     fontWeight: 500,

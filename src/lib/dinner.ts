@@ -1,7 +1,7 @@
 import { FunctionsFetchError } from '@supabase/supabase-js';
 
 import { functionError, getDecision, setDecision } from '@/lib/allowance';
-import type { Ingredient } from '@/lib/ingredients';
+import { toServer, type Ingredient } from '@/lib/ingredients';
 import { supabase } from '@/lib/supabase';
 
 /** One dinner idea, as the `suggest-dinner` Edge Function returns it. */
@@ -56,7 +56,7 @@ export async function suggestDinner(
     'suggest-dinner',
     {
       body: {
-        ingredients: ingredients.map(({ name, qty }) => ({ name, qty })),
+        ingredients: ingredients.map(toServer),
         skip,
         decision: getDecision(),
         minutes,
