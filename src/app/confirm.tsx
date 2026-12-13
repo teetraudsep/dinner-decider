@@ -51,14 +51,32 @@ export default function ConfirmScreen() {
 
   const remove = (name: string) => setItems((list) => list.filter((i) => i.name !== name));
 
-  const add = () => {
+  /** The list with whatever is typed in the box added to it ("rice, garlic" → two items). */
+  const withDraft = (): Ingredient[] => {
+    const seen = new Set(items.map((i) => i.name.toLowerCase()));
     const names = draft
       .split(',')
       .map((s) => s.trim())
-      .filter((s) => s && !items.some((i) => i.name.toLowerCase() === s.toLowerCase()));
-    if (names.length) setItems((list) => [...list, ...names.map((name) => ({ name, qty: '' }))]);
+      .filter((s) => s && !seen.has(s.toLowerCase()) && seen.add(s.toLowerCase()));
+    return [...items, ...names.map((name) => ({ name, qty: '' }))];
+  };
+
+  const add = () => {
+    setItems(withDraft());
     setDraft('');
   };
+
+  // Anything still typed in the box counts too, so nothing gets lost.
+  const next = () => {
+    const list = withDraft();
+    setItems(list);
+    setDraft('');
+    router.push({
+      pathname: forWeek ? '/plan-week' : '/suggestion',
+      params: { ingredients: JSON.stringify(list) },
+    });
+  };
+  const hasDraft = draft.trim().length > 0;
 
   return (
     <Screen
@@ -67,13 +85,8 @@ export default function ConfirmScreen() {
       footer={
         <Button
           label={forWeek ? 'Plan my week' : 'Decide dinner'}
-          onPress={() =>
-            router.push({
-              pathname: forWeek ? '/plan-week' : '/suggestion',
-              params: { ingredients: JSON.stringify(items) },
-            })
-          }
-          disabled={items.length === 0 || status === 'loading'}
+          onPress={next}
+          disabled={(items.length === 0 && !hasDraft) || status === 'loading'}
         />
       }>
       {status === 'loading' ? (
@@ -130,17 +143,32 @@ export default function ConfirmScreen() {
       <ThemedText type="caption" color="ink2" style={styles.addLabel} nativeID="add-label">
         Add something we missed
       </ThemedText>
-      <TextInput
-        accessibilityLabelledBy="add-label"
-        accessibilityLabel="Add something we missed"
-        value={draft}
-        onChangeText={setDraft}
-        onSubmitEditing={add}
-        returnKeyType="done"
-        placeholder="e.g. rice, garlic"
-        placeholderTextColor={theme.ink3}
-        style={[styles.input, { borderColor: theme.dashed, color: theme.ink }]}
-      />
+      <View style={styles.addRow}>
+        <TextInput
+          accessibilityLabelledBy="add-label"
+          accessibilityLabel="Add something we missed"
+          value={draft}
+          onChangeText={setDraft}
+          onSubmitEditing={add}
+          submitBehavior="submit"
+          returnKeyType="done"
+          placeholder="e.g. rice, garlic"
+          placeholderTextColor={theme.ink3}
+          style={[styles.input, { borderColor: theme.dashed, color: theme.ink }]}
+        />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Add to the list"
+          accessibilityState={{ disabled: !hasDraft }}
+          disabled={!hasDraft}
+          onPress={add}
+          style={[
+            styles.addButton,
+            { backgroundColor: theme.green, opacity: hasDraft ? 1 : 0.4 },
+          ]}>
+          <ThemedText style={[styles.addText, { color: theme.onStrong }]}>+ Add</ThemedText>
+        </Pressable>
+      </View>
     </Screen>
   );
 }
@@ -188,7 +216,24 @@ const styles = StyleSheet.create({
   addLabel: {
     marginTop: 10,
   },
+  addRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  addButton: {
+    height: 50,
+    paddingHorizontal: 18,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  addText: {
+    fontSize: 16,
+    fontWeight: 700,
+  },
   input: {
+    flex: 1,
     height: 50,
     borderRadius: 14,
     borderWidth: 1,
