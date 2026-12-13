@@ -142,20 +142,23 @@ export default function ConfirmScreen() {
         <View
           key={`${index}-${item.name}`}
           style={[styles.row, { backgroundColor: theme.surface, borderColor: theme.line }]}>
-          <ThemedText style={styles.name}>{item.name}</ThemedText>
-          {item.qty ? (
-            <ThemedText type="caption" color="ink3">
-              {item.qty}
-            </ThemedText>
-          ) : null}
-          {item.maybe ? (
-            <ThemedText
-              type="caption"
-              color="maybeText"
-              style={[styles.maybe, { backgroundColor: theme.maybeBg }]}>
-              MAYBE
-            </ThemedText>
-          ) : null}
+          {/* Name, amount and MAYBE wrap onto a second line when long; the ✕ keeps its place. */}
+          <View style={styles.text}>
+            <ThemedText style={styles.name}>{item.name}</ThemedText>
+            {item.qty ? (
+              <ThemedText type="caption" color="ink3">
+                {item.qty}
+              </ThemedText>
+            ) : null}
+            {item.maybe ? (
+              <ThemedText
+                type="caption"
+                color="maybeText"
+                style={[styles.maybe, { backgroundColor: theme.maybeBg }]}>
+                MAYBE
+              </ThemedText>
+            ) : null}
+          </View>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={`Remove ${item.name}`}
@@ -228,8 +231,18 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
   },
+  text: {
+    flex: 1,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    columnGap: 10,
+    rowGap: 2,
+    paddingVertical: 8,
+  },
   name: {
     fontWeight: 500,
+    flexShrink: 1,
   },
   maybe: {
     fontSize: 12,
@@ -240,7 +253,7 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   remove: {
-    marginLeft: 'auto',
+    flexShrink: 0,
     width: 44,
     height: 44,
     alignItems: 'center',
