@@ -10,7 +10,7 @@ import { ThemedText } from '@/components/themed-text';
 import { placeholderWeek } from '@/data/placeholder';
 import { useTheme } from '@/hooks/use-theme';
 import { getAllowance, LimitReachedError } from '@/lib/allowance';
-import { setChosenDinner } from '@/lib/dinner';
+import { setChosenDinner, spiceLabel, spiceText } from '@/lib/dinner';
 import {
   getLatestPlan,
   getWantedDays,
@@ -187,7 +187,7 @@ function PremiumPlanner({ state, setPlan }: { state: State; setPlan: (plan: Meal
             </Pressable>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={`${label}: ${dinner.name}, ${dinner.minutes} minutes. Open recipe`}
+              accessibilityLabel={`${label}: ${dinner.name}. Open recipe`}
               disabled={swapping === i}
               onPress={() => {
                 setChosenDinner(dinner);
@@ -204,8 +204,13 @@ function PremiumPlanner({ state, setPlan }: { state: State; setPlan: (plan: Meal
                 numberOfLines={2}>
                 {swapping === i ? 'Finding another dinner…' : dinner.name}
               </ThemedText>
-              <ThemedText type="caption" color="ink3">
-                {dinner.minutes} min
+              <ThemedText
+                type="caption"
+                color="ink3"
+                accessibilityLabel={[dinner.cuisine, spiceLabel(dinner.spice), `${dinner.minutes} minutes`]
+                  .filter(Boolean)
+                  .join(', ')}>
+                {[dinner.cuisine, spiceText(dinner.spice), `${dinner.minutes} min`].filter(Boolean).join(' · ')}
               </ThemedText>
             </Pressable>
             <Pressable
