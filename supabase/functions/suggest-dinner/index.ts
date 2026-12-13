@@ -26,7 +26,7 @@
 // secret is missing or Pexels has nothing, the dinner simply comes back without a photo.
 
 import Anthropic from 'npm:@anthropic-ai/sdk@^1.20.0';
-import { createClient } from 'npm:@supabase/supabase-js@2';
+import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2';
 
 const MAX_INGREDIENTS = 80;
 const MAX_SKIPPED = 10;
@@ -628,7 +628,7 @@ Deno.serve(async (req) => {
   const userId = userData.user.id;
 
   // Weekly planner: five dinners and one shopping list, for Premium users only.
-  if (body.week === true) return planWeek(userId, body.decision, profile, allergies, rules, eaters, pantry, past);
+  if (body.week === true) return planWeek(supabase, userId, body.decision, profile, allergies, rules, eaters, pantry, past);
 
   // 5. Does the user have a dinner left? (Checked on the server, so the app can't skip it.)
   const use = await useAllowance(userId, body.decision, 'suggestion');
@@ -687,6 +687,7 @@ Deno.serve(async (req) => {
  * asked once more. The plan is saved with the server key, so the app can't fake one.
  */
 async function planWeek(
+  supabase: SupabaseClient,
   userId: string,
   decision: unknown,
   profile: Profile,
@@ -696,7 +697,9 @@ async function planWeek(
   pantry: { name: string; qty: string }[],
   past: PastDinner[],
 ): Promise<Response> {
-  const { data: ent, error: entError } = await admin
+  // Read with the user's own login: users may read their own entitlement row, and this
+  // works even where the server key has no table rights (newer Supabase projects).
+  const { data: ent, error: entError } = await supabase
     .from('entitlements')
     .select('is_premium')
     .eq('user_id', userId)
