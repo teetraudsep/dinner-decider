@@ -20,20 +20,34 @@ After changing `index.ts`, paste it again and redeploy, the same way.
 
 `npx supabase functions deploy suggest-dinner --project-ref YOUR-PROJECT-ID`
 
-## Dinner photos (Pexels, free)
+## Dinner photos (Unsplash, free)
 
-The function also finds a food photo of a similar dish on [Pexels](https://www.pexels.com),
-a free stock-photo site. The Pexels key is a secret, like the Anthropic key: it stays
-in Supabase and never goes into the app.
+The function also finds a food photo of a similar dish on [Unsplash](https://unsplash.com),
+a free stock-photo site. Week-plan dinners get photos too. The Unsplash key is a secret,
+like the Anthropic key: it stays in Supabase and never goes into the app.
 
-1. Make a free account at https://www.pexels.com/api/ and copy your API key
-   (free: 200 searches an hour, 20,000 a month).
-2. Supabase Dashboard → your project → **Edge Functions** → **Secrets** → add
-   `PEXELS_API_KEY` with that key as the value → Save.
-3. Redeploy `suggest-dinner` (paste `index.ts` again, as above).
+1. Sign in (or sign up, free) at https://unsplash.com/developers → **Your apps** →
+   **New Application**. Tick the API guideline boxes, name it e.g. "Dinner Decider"
+   (don't put "Unsplash" in the name), add a one-line description.
+2. On the app's page, scroll to **Keys** and copy the **Access Key**
+   (not the Secret Key).
+3. Supabase Dashboard → your project → **Edge Functions** → **Secrets** → add
+   `UNSPLASH_ACCESS_KEY` with that key as the value → Save.
+4. Redeploy `suggest-dinner` (paste `index.ts` again, as above).
 
-Without the secret, dinners still work: the app shows the dish name on a coloured card.
-The app shows "Photo: <name> on Pexels", which is the credit Pexels asks for.
+A new Unsplash app starts in "demo" mode: 50 requests an hour, plenty for testing
+(each dinner uses one or two searches). Before launch, press **Apply for production**
+on the Unsplash app page to get 5,000 an hour; they check the app follows their
+guidelines, which this code does:
+- the app shows the photo straight from Unsplash's image link (hotlinking);
+- it shows "Photo by <photographer> on Unsplash", linking to the photographer's
+  profile and to Unsplash (with `utm_source=dinner_decider&utm_medium=referral`);
+- the function tells Unsplash each time a photo is used (the "download" endpoint).
+
+Pexels still works as a second choice: if you ever get a Pexels key, add it as the
+secret `PEXELS_API_KEY`. Unsplash is tried first, then Pexels.
+
+Without either secret, dinners still work: the app shows the dish name on a coloured card.
 The photo is of a *similar* dish, not the exact recipe.
 
 ## Family members
