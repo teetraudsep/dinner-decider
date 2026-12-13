@@ -5,6 +5,7 @@ import { Alert, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { FoodLoader } from '@/components/food-loader';
 import { Button } from '@/components/button';
 import { Chip, Segmented } from '@/components/chip';
+import { Icon } from '@/components/icon';
 import { Screen, ScreenHeader, goBack } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
 import { ALL_CUISINES, MAX_CUISINES, POPULAR_CUISINES } from '@/constants/cuisines';
@@ -19,6 +20,49 @@ const SPICE = ['Mild', 'Medium', 'Hot'] as const;
 const UNITS = ['Metric (g, °C)', 'US (cups, °F)'] as const;
 const MAX_MATCHES = 12;
 const MOOD_STEPS = 5;
+
+/** What each step of the comfort–adventurous scale means (matches suggest-dinner). */
+const MOOD_TEXT = [
+  'Only familiar family favourites, like pasta, stews and meatballs.',
+  'Mostly familiar dishes, with small twists now and then.',
+  'A mix of familiar dinners and something new.',
+  'Happy to try new dishes and flavours.',
+  'Bold, new flavours and cuisines you may never have tried.',
+];
+
+/** Short help for a setting, opened from the ⓘ next to its name. */
+const HELP = {
+  time: [
+    'Weeknight cooking time',
+    'The most time you want to spend on dinner on a normal weeknight, from start to table. Every dinner we suggest fits in this time.',
+  ],
+  spice: [
+    'Spice level',
+    'How much chilli heat your family likes. Mild means no chilli heat at all. Hot means properly spicy dishes are welcome.',
+  ],
+  mood: [
+    'Comfort food or adventurous?',
+    'How new you want dinners to be.\n\nComfort: familiar family favourites, like pasta, stews and meatballs.\n\nAdventurous: new flavours and cuisines your family may not have tried yet.\n\nThe steps in between mix the two.',
+  ],
+} as const;
+
+/** A setting's name with an ⓘ button that explains it. */
+function InfoLabel({ topic }: { topic: keyof typeof HELP }) {
+  const theme = useTheme();
+  const [title, text] = HELP[topic];
+  return (
+    <View style={styles.infoLabel}>
+      <ThemedText type="label">{title}</ThemedText>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`What does ${title} mean?`}
+        hitSlop={12}
+        onPress={() => Alert.alert(title, text)}>
+        <Icon name="info" color={theme.ink3} size={18} />
+      </Pressable>
+    </View>
+  );
+}
 
 const timeLabel = (m: number) => `${m} min`;
 const spiceLabel = (s: Profile['spiceLevel']) => s[0].toUpperCase() + s.slice(1);
@@ -200,12 +244,12 @@ export default function ProfileScreen() {
       </View>
 
       <View style={styles.group}>
-        <ThemedText type="label">Weeknight cooking time</ThemedText>
+        <InfoLabel topic="time" />
         <Segmented options={TIMES} value={time} onChange={setTime} />
       </View>
 
       <View style={styles.group}>
-        <ThemedText type="label">Spice level</ThemedText>
+        <InfoLabel topic="spice" />
         <Segmented options={SPICE} value={spice} onChange={setSpice} tone="accent" />
       </View>
 
@@ -254,7 +298,7 @@ export default function ProfileScreen() {
       </View>
 
       <View style={styles.group}>
-        <ThemedText type="label">Comfort food or adventurous?</ThemedText>
+        <InfoLabel topic="mood" />
         {/* A tap-to-pick scale instead of a drag slider: no extra package needed. */}
         <View
           style={styles.scale}
@@ -265,7 +309,7 @@ export default function ProfileScreen() {
             <Pressable
               key={i}
               accessibilityRole="button"
-              accessibilityLabel={`Level ${i + 1} of ${MOOD_STEPS}`}
+              accessibilityLabel={`Level ${i + 1} of ${MOOD_STEPS}: ${MOOD_TEXT[i]}`}
               onPress={() => setMood(i)}
               style={styles.dotHit}>
               <View
@@ -287,6 +331,9 @@ export default function ProfileScreen() {
             Adventurous
           </ThemedText>
         </View>
+        <ThemedText type="small" color="body" accessibilityLiveRegion="polite">
+          {MOOD_TEXT[mood] ?? ''}
+        </ThemedText>
       </View>
 
       <View style={styles.account}>
@@ -366,6 +413,11 @@ const styles = StyleSheet.create({
     width: 18,
     height: 18,
     borderRadius: 9,
+  },
+  infoLabel: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
   },
   scaleLabels: {
     flexDirection: 'row',

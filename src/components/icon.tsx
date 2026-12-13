@@ -18,6 +18,7 @@ const ICONS = {
   star: { ios: 'star', android: 'star', web: 'star' },
   starFilled: { ios: 'star.fill', android: 'star', web: 'star' },
   again: { ios: 'arrow.counterclockwise', android: 'replay', web: 'replay' },
+  info: { ios: 'info.circle', android: 'info', web: 'info' },
   heart: { ios: 'heart', android: 'favorite_border', web: 'favorite_border' },
   heartFilled: { ios: 'heart.fill', android: 'favorite', web: 'favorite' },
 } as const;
