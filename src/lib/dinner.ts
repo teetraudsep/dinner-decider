@@ -21,6 +21,8 @@ export type Dinner = {
   ingredients: string[];
   /** A stock photo of a similar dish, or null if none was found. */
   photo?: DinnerPhoto | null;
+  /** The family's own photo, when cooking a past dinner again. Shown instead of `photo`. App only. */
+  ownPhotoUrl?: string | null;
 };
 
 /** A stock food photo (Unsplash or Pexels), with the credit the site asks us to show. */

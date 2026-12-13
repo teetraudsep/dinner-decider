@@ -1,3 +1,4 @@
+import { Image } from 'expo-image';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { Alert, Pressable, StyleSheet, View } from 'react-native';
@@ -59,7 +60,8 @@ export default function HistoryScreen() {
     if (opening) return;
     setOpening(meal.id);
     try {
-      setChosenDinner(await recookDinner(meal.id));
+      // Show the family's own photo (if any) instead of the stock photo.
+      setChosenDinner({ ...(await recookDinner(meal.id)), ownPhotoUrl: meal.photoUrl });
       router.push('/cooking');
     } catch (e) {
       Alert.alert("Can't cook this one", (e as Error).message);
@@ -137,6 +139,18 @@ export default function HistoryScreen() {
           <View
             key={meal.id}
             style={[styles.meal, { backgroundColor: theme.surface, borderColor: theme.line }]}>
+            {meal.photoUrl ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Your photo of ${meal.name}. Tap to change it`}
+                onPress={() => rate(meal.id)}>
+                <Image
+                  source={{ uri: meal.photoUrl }}
+                  style={[styles.thumb, { backgroundColor: theme.dishBg }]}
+                  contentFit="cover"
+                />
+              </Pressable>
+            ) : null}
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={`Open the recipe for ${meal.name} and cook it again`}
@@ -185,7 +199,7 @@ export default function HistoryScreen() {
             </Pressable>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={`Rate ${meal.name}`}
+              accessibilityLabel={`Rate ${meal.name} or add a photo`}
               onPress={() => rate(meal.id)}
               style={[styles.rateButton, { borderColor: theme.line3, backgroundColor: theme.surface }]}>
               <Icon name="star" color={theme.star} size={20} />
@@ -247,6 +261,11 @@ const styles = StyleSheet.create({
   },
   note: {
     fontStyle: 'italic',
+  },
+  thumb: {
+    width: 64,
+    height: 64,
+    borderRadius: 12,
   },
   rateButton: {
     width: 44,

@@ -1,4 +1,5 @@
 import type { Dinner } from '@/lib/dinner';
+import { dinnerPhotoUrls } from '@/lib/dinner-photo';
 import { supabase } from '@/lib/supabase';
 
 /** One dinner the family cooked. Mirrors the `cooked_dinners` table. */
@@ -12,6 +13,8 @@ export type CookedDinner = {
   cookedAt: Date;
   /** Hearted as a favourite (Premium). */
   favorite: boolean;
+  /** A link to the family's own photo of this dinner, or null. */
+  photoUrl: string | null;
 };
 
 export type Rating = { stars: number; tags: string[]; note: string };
@@ -24,15 +27,36 @@ type Row = {
   note: string;
   cooked_at: string;
   favorite?: boolean;
+  photo_path?: string | null;
 };
 
 const BASE_COLUMNS = 'id, name, stars, tags, note, cooked_at';
-const COLUMNS = `${BASE_COLUMNS}, favorite`;
+/** Newest columns first: databases that haven't run every SQL step fall back to fewer. */
+const COLUMN_SETS = [`${BASE_COLUMNS}, favorite, photo_path`, `${BASE_COLUMNS}, favorite`, BASE_COLUMNS];
 
-/** True if the favourites SQL hasn't been run yet (no "favorite" column). */
-const noFavoriteColumn = (e: { message?: string } | null) => !!e && /favorite/.test(e.message ?? '');
+/** True if a newer SQL step hasn't been run yet (a missing column). */
+const missingColumn = (e: { message?: string } | null) => !!e && /favorite|photo_path/.test(e.message ?? '');
 
-const fromRow = (r: Row): CookedDinner => ({
+/** Run a query with the newest columns this database has. */
+async function withColumns<T>(
+  query: (columns: string) => PromiseLike<{ data: T | null; error: { message?: string } | null }>,
+): Promise<T | null> {
+  let result = await query(COLUMN_SETS[0]);
+  for (const columns of COLUMN_SETS.slice(1)) {
+    if (!missingColumn(result.error)) break;
+    result = await query(columns);
+  }
+  if (result.error) throw result.error;
+  return result.data;
+}
+
+/** Add a link to each dinner's own photo. */
+async function withPhotos(rows: Row[]): Promise<CookedDinner[]> {
+  const links = await dinnerPhotoUrls(rows.flatMap((r) => (r.photo_path ? [r.photo_path] : [])));
+  return rows.map((r) => fromRow(r, r.photo_path ? (links.get(r.photo_path) ?? null) : null));
+}
+
+const fromRow = (r: Row, photoUrl: string | null): CookedDinner => ({
   id: r.id,
   name: r.name,
   stars: r.stars,
@@ -40,13 +64,15 @@ const fromRow = (r: Row): CookedDinner => ({
   note: r.note,
   cookedAt: new Date(r.cooked_at),
   favorite: r.favorite ?? false,
+  photoUrl,
 });
 
 /** Save that the family cooked this dinner (not rated yet). Returns the new row's id. */
 export async function saveCookedDinner(dinner: Dinner): Promise<string> {
   const { data, error } = await supabase
     .from('cooked_dinners')
-    .insert({ name: dinner.name.trim().slice(0, 200), recipe: dinner })
+    // ownPhotoUrl is a short-lived link that only the app uses, so it isn't saved.
+    .insert({ name: dinner.name.trim().slice(0, 200), recipe: { ...dinner, ownPhotoUrl: undefined } })
     .select('id')
     .single<{ id: string }>();
   if (error) throw error;
@@ -68,27 +94,23 @@ export async function rateDinner(id: string, rating: Rating): Promise<void> {
 }
 
 export async function getCookedDinner(id: string): Promise<CookedDinner | null> {
-  const query = (columns: string) =>
-    supabase.from('cooked_dinners').select(columns).eq('id', id).maybeSingle<Row>();
-  let { data, error } = await query(COLUMNS);
-  if (noFavoriteColumn(error)) ({ data, error } = await query(BASE_COLUMNS));
-  if (error) throw error;
-  return data ? fromRow(data) : null;
+  const row = await withColumns((columns) =>
+    supabase.from('cooked_dinners').select(columns).eq('id', id).maybeSingle<Row>(),
+  );
+  return row ? (await withPhotos([row]))[0] : null;
 }
 
 /** The latest dinners, newest first (row-level security returns only the user's own). */
 export async function listCookedDinners(limit = 50): Promise<CookedDinner[]> {
-  const query = (columns: string) =>
+  const rows = await withColumns((columns) =>
     supabase
       .from('cooked_dinners')
       .select(columns)
       .order('cooked_at', { ascending: false })
       .limit(limit)
-      .returns<Row[]>();
-  let { data, error } = await query(COLUMNS);
-  if (noFavoriteColumn(error)) ({ data, error } = await query(BASE_COLUMNS));
-  if (error) throw error;
-  return (data ?? []).map(fromRow);
+      .returns<Row[]>(),
+  );
+  return withPhotos(rows ?? []);
 }
 
 /** Thrown when a free user tries to heart a dinner. */
