@@ -10,6 +10,7 @@ import { ThemedText } from '@/components/themed-text';
 import { useTheme } from '@/hooks/use-theme';
 import { getChosenDinner } from '@/lib/dinner';
 import { getCookedDinner, historyErrorText, markCooked, rateDinner } from '@/lib/history';
+import { finishPlanDay } from '@/lib/plan';
 
 const TAGS = [
   'Kids loved it',
@@ -53,6 +54,8 @@ export default function RateScreen() {
     } else if (chosen) {
       // Just cooked: save it to History now, so it shows up even if they skip rating.
       markCooked(chosen).catch(() => {});
+      // Cooked from the weekly planner? Then tick that night off too.
+      finishPlanDay(chosen).catch(() => {});
     }
   }, [savedId, chosen]);
 

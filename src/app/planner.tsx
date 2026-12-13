@@ -3,14 +3,26 @@ import { useCallback, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, StyleSheet, View } from 'react-native';
 
 import { Button } from '@/components/button';
+import { Chip } from '@/components/chip';
 import { Icon } from '@/components/icon';
 import { Screen, ScreenHeader } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
 import { placeholderWeek } from '@/data/placeholder';
 import { useTheme } from '@/hooks/use-theme';
-import { getAllowance } from '@/lib/allowance';
+import { getAllowance, LimitReachedError } from '@/lib/allowance';
 import { setChosenDinner } from '@/lib/dinner';
-import { getLatestPlan, planDayLabel, saveChecked, type MealPlan } from '@/lib/plan';
+import {
+  getLatestPlan,
+  getWantedDays,
+  PLAN_DAY_CHOICES,
+  planDayLabel,
+  saveChecked,
+  saveDone,
+  setCookingFromPlan,
+  setWantedDays,
+  swapPlanDay,
+  type MealPlan,
+} from '@/lib/plan';
 
 type State =
   | { kind: 'loading' }
@@ -47,12 +59,14 @@ export default function PlannerScreen() {
   return <PremiumPlanner state={state} setPlan={(plan) => setState({ kind: 'ready', plan })} />;
 }
 
-const planNewWeek = () => router.push({ pathname: '/capture', params: { for: 'week' } });
-
 function PremiumPlanner({ state, setPlan }: { state: State; setPlan: (plan: MealPlan) => void }) {
   const theme = useTheme();
   const box = { backgroundColor: theme.surface, borderColor: theme.line };
   const header = <ScreenHeader title="Weekly planner" />;
+  // Choosing how many dinners, before the photos (also for "Plan a new week").
+  const [starting, setStarting] = useState(false);
+  const [days, setDays] = useState(getWantedDays());
+  const [swapping, setSwapping] = useState<number | null>(null);
 
   if (state.kind !== 'ready') {
     return (
@@ -71,22 +85,37 @@ function PremiumPlanner({ state, setPlan }: { state: State; setPlan: (plan: Meal
   }
 
   const plan = state.plan;
-  if (!plan) {
+  if (!plan || starting) {
     return (
       <Screen
         header={header}
         footer={
-          <Button
-            label="Plan my week"
-            icon={<Icon name="camera" color={theme.onAccent} size={22} />}
-            onPress={planNewWeek}
-          />
+          <>
+            <Button
+              label="Plan my week"
+              icon={<Icon name="camera" color={theme.onAccent} size={22} />}
+              onPress={() => {
+                setWantedDays(days);
+                setStarting(false);
+                router.push({ pathname: '/capture', params: { for: 'week' } });
+              }}
+            />
+            {plan ? <Button label="Keep my plan" variant="link" onPress={() => setStarting(false)} /> : null}
+          </>
         }>
         <ThemedText type="headline">Plan the whole week</ThemedText>
         <ThemedText color="body" style={styles.lockText}>
-          Snap your fridge once. We&apos;ll plan five dinners that use up what you have, plus one
+          Snap your fridge once. We&apos;ll plan dinners that use up what you have, plus one
           shopping list.
         </ThemedText>
+        <ThemedText type="overline" color="ink2" style={styles.shoppingTitle}>
+          HOW MANY DINNERS?
+        </ThemedText>
+        <View style={styles.dayChoices}>
+          {PLAN_DAY_CHOICES.map((n) => (
+            <Chip key={n} label={`${n} dinners`} selected={days === n} onPress={() => setDays(n)} />
+          ))}
+        </View>
       </Screen>
     );
   }
@@ -103,34 +132,97 @@ function PremiumPlanner({ state, setPlan }: { state: State; setPlan: (plan: Meal
     });
   };
 
+  const toggleDone = (day: number) => {
+    const done = plan.done.includes(day) ? plan.done.filter((d) => d !== day) : [...plan.done, day];
+    const before = plan;
+    setPlan({ ...plan, done });
+    saveDone(plan.id, done).catch(() => {
+      setPlan(before);
+      Alert.alert('Could not save', 'Check your internet connection and try again.');
+    });
+  };
+
+  const swap = (day: number) => {
+    if (swapping !== null) return;
+    Alert.alert(`Swap ${planDayLabel(plan, day)}'s dinner?`, 'We will pick something else for that day.', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Swap',
+        onPress: () => {
+          setSwapping(day);
+          swapPlanDay(plan.id, day)
+            .then(setPlan)
+            .catch((err: Error) => {
+              if (err instanceof LimitReachedError) router.push('/limit');
+              else Alert.alert('Could not swap', err.message);
+            })
+            .finally(() => setSwapping(null));
+        },
+      },
+    ]);
+  };
+
   return (
     <Screen
       header={header}
       gap={8}
-      footer={<Button label="Plan a new week" variant="link" onPress={planNewWeek} />}>
-      {plan.dinners.map((dinner, i) => (
-        <Pressable
-          key={`${i}-${dinner.name}`}
-          accessibilityRole="button"
-          accessibilityLabel={`${planDayLabel(plan, i)}: ${dinner.name}, ${dinner.minutes} minutes. Open recipe`}
-          onPress={() => {
-            setChosenDinner(dinner);
-            router.push('/cooking');
-          }}
-          style={({ pressed }) => [styles.day, box, pressed && styles.pressed]}>
-          <ThemedText type="caption" color="ink2" style={styles.dayName}>
-            {planDayLabel(plan, i)}
-          </ThemedText>
-          <View style={styles.dayText}>
-            <ThemedText style={styles.dish} numberOfLines={2}>
-              {dinner.name}
-            </ThemedText>
-            <ThemedText type="caption" color="ink3">
-              {dinner.minutes} min
-            </ThemedText>
+      footer={<Button label="Plan a new week" variant="link" onPress={() => setStarting(true)} />}>
+      {plan.dinners.map((dinner, i) => {
+        const done = plan.done.includes(i);
+        const label = planDayLabel(plan, i);
+        return (
+          <View key={`${i}-${dinner.name}`} style={[styles.day, box]}>
+            <Pressable
+              accessibilityRole="checkbox"
+              accessibilityState={{ checked: done }}
+              accessibilityLabel={`${label} done`}
+              hitSlop={8}
+              onPress={() => toggleDone(i)}
+              style={[
+                styles.tick,
+                { borderColor: done ? theme.green : theme.line2 },
+                done && { backgroundColor: theme.green },
+              ]}>
+              {done ? <Icon name="check" color={theme.surface} size={14} /> : null}
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`${label}: ${dinner.name}, ${dinner.minutes} minutes. Open recipe`}
+              disabled={swapping === i}
+              onPress={() => {
+                setChosenDinner(dinner);
+                setCookingFromPlan(plan.id, i, dinner);
+                router.push('/cooking');
+              }}
+              style={({ pressed }) => [styles.dayText, pressed && styles.pressed]}>
+              <ThemedText type="caption" color="ink2" style={styles.dayName}>
+                {label}
+              </ThemedText>
+              <ThemedText
+                style={[styles.dish, done && styles.bought]}
+                color={done ? 'ink3' : 'ink'}
+                numberOfLines={2}>
+                {swapping === i ? 'Finding another dinner…' : dinner.name}
+              </ThemedText>
+              <ThemedText type="caption" color="ink3">
+                {dinner.minutes} min
+              </ThemedText>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Swap ${label}'s dinner for something else`}
+              disabled={swapping !== null}
+              onPress={() => swap(i)}
+              style={[styles.swap, { borderColor: theme.line3 }]}>
+              {swapping === i ? (
+                <ActivityIndicator color={theme.ink2} />
+              ) : (
+                <Icon name="again" color={theme.ink2} size={18} />
+              )}
+            </Pressable>
           </View>
-        </Pressable>
-      ))}
+        );
+      })}
 
       <ThemedText type="overline" color="ink2" style={styles.shoppingTitle}>
         SHOPPING LIST
@@ -139,24 +231,24 @@ function PremiumPlanner({ state, setPlan }: { state: State; setPlan: (plan: Meal
         <ThemedText color="ink2">Nothing to buy this week.</ThemedText>
       ) : (
         plan.shopping.map((item) => {
-          const done = plan.checked.includes(item);
+          const bought = plan.checked.includes(item);
           return (
             <Pressable
               key={item}
               accessibilityRole="checkbox"
-              accessibilityState={{ checked: done }}
+              accessibilityState={{ checked: bought }}
               accessibilityLabel={item}
               onPress={() => toggle(item)}
               style={[styles.item, box]}>
               <View
                 style={[
                   styles.tick,
-                  { borderColor: done ? theme.green : theme.line2 },
-                  done && { backgroundColor: theme.green },
+                  { borderColor: bought ? theme.green : theme.line2 },
+                  bought && { backgroundColor: theme.green },
                 ]}>
-                {done ? <Icon name="check" color={theme.surface} size={14} /> : null}
+                {bought ? <Icon name="check" color={theme.surface} size={14} /> : null}
               </View>
-              <ThemedText color={done ? 'ink3' : 'ink'} style={done && styles.bought}>
+              <ThemedText color={bought ? 'ink3' : 'ink'} style={bought && styles.bought}>
                 {item}
               </ThemedText>
             </Pressable>
@@ -229,6 +321,20 @@ const styles = StyleSheet.create({
   dayText: {
     flex: 1,
     paddingVertical: 10,
+    gap: 2,
+  },
+  dayChoices: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  swap: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   shoppingTitle: {
     marginTop: 18,

@@ -100,12 +100,15 @@ The allergy checks above run the same way whichever model you choose.
 
 ## Weekly planner (Premium)
 
-With `{ "ingredients": [...], "week": true }` the function plans five dinners plus one
-combined shopping list, for Premium users only (others get a 402 with `limit: "premium"`).
-Every dinner gets the same allergy check; unsafe dinners are dropped, and Claude is asked
-again if fewer than three are left. The plan is saved in `meal_plans`.
+With `{ "ingredients": [...], "week": true, "days": 3-7 }` the function plans that many
+dinners plus one combined shopping list, for Premium users only (others get a 402 with
+`limit: "premium"`). It works in two quick steps: a short outline first, then every
+recipe at the same time, each with the usual allergy check. `{ "swap": { "plan", "day" } }`
+replaces one night's dinner and rebuilds the shopping list. Plans live in `meal_plans`.
 
-To switch it on:
+To switch it on, run these in the SQL Editor (in order, once each), then redeploy this
+function (paste `index.ts` again):
 
-1. Run `supabase/migrations/20261216000000_create_meal_plans.sql` in the SQL Editor.
-2. Redeploy this function (paste `index.ts` again).
+1. `supabase/migrations/20261216000000_create_meal_plans.sql`
+2. `supabase/migrations/20261218000000_meal_plans_server_access.sql`
+3. `supabase/migrations/20261219000000_meal_plans_days_swap_done.sql`
