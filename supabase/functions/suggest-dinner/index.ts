@@ -591,7 +591,10 @@ Deno.serve(async (req) => {
     console.error('Could not load profile', profileError);
     return reply(500, { error: 'Could not load your household. Please try again.' });
   }
-  const profile = row ?? DEFAULT_PROFILE;
+  // "How much time tonight?" from the app replaces the usual weeknight time for this dinner only.
+  const asked = Number((body as { minutes?: unknown }).minutes);
+  const tonight = [15, 30, 45, 60].includes(asked) ? asked : null;
+  const profile = { ...(row ?? DEFAULT_PROFILE), ...(tonight ? { weeknight_minutes: tonight } : {}) };
 
   // Family members (also only their own). Allergies of EVERY member count, even
   // someone not eating tonight: leftovers get shared, so it is the safer rule.
