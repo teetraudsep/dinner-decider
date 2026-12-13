@@ -12,14 +12,17 @@ import {
 
 import { Button } from '@/components/button';
 import { Screen } from '@/components/screen';
+import { SocialButton } from '@/components/social-button';
 import { ThemedText } from '@/components/themed-text';
 import { useTheme } from '@/hooks/use-theme';
+import { signInWithProvider, type SocialProvider } from '@/lib/social-sign-in';
 import { supabase } from '@/lib/supabase';
 
 type Mode = 'sign-in' | 'sign-up';
 
 /**
- * Email + password and Sign in with Apple.
+ * Sign in with Apple, Google, Facebook, or email + password.
+ * Apple shows first: Apple asks for it whenever Google/Facebook are offered.
  * After a successful sign-in the layout automatically shows Home.
  */
 export default function SignInScreen() {
@@ -91,6 +94,18 @@ export default function SignInScreen() {
     }
   };
 
+  const signInWithSocial = async (provider: SocialProvider) => {
+    setMessage(null);
+    setBusy(true);
+    try {
+      await signInWithProvider(provider);
+    } catch (e) {
+      setMessage({ text: friendly((e as Error).message), error: true });
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const input = [
     styles.input,
     { backgroundColor: theme.surface, borderColor: theme.line3, color: theme.ink },
@@ -107,27 +122,37 @@ export default function SignInScreen() {
       </View>
 
       {appleAvailable ? (
-        <>
-          <AppleAuthentication.AppleAuthenticationButton
-            buttonType={
-              mode === 'sign-in'
-                ? AppleAuthentication.AppleAuthenticationButtonType.SIGN_IN
-                : AppleAuthentication.AppleAuthenticationButtonType.SIGN_UP
-            }
-            buttonStyle={
-              dark
-                ? AppleAuthentication.AppleAuthenticationButtonStyle.WHITE
-                : AppleAuthentication.AppleAuthenticationButtonStyle.BLACK
-            }
-            cornerRadius={18}
-            style={styles.apple}
-            onPress={signInWithApple}
-          />
-          <ThemedText type="caption" color="ink3" style={styles.or}>
-            or use email
-          </ThemedText>
-        </>
+        <AppleAuthentication.AppleAuthenticationButton
+          buttonType={
+            mode === 'sign-in'
+              ? AppleAuthentication.AppleAuthenticationButtonType.SIGN_IN
+              : AppleAuthentication.AppleAuthenticationButtonType.SIGN_UP
+          }
+          buttonStyle={
+            dark
+              ? AppleAuthentication.AppleAuthenticationButtonStyle.WHITE
+              : AppleAuthentication.AppleAuthenticationButtonStyle.BLACK
+          }
+          cornerRadius={18}
+          style={styles.apple}
+          onPress={signInWithApple}
+        />
       ) : null}
+      <SocialButton
+        provider="google"
+        mode={mode}
+        disabled={busy}
+        onPress={() => signInWithSocial('google')}
+      />
+      <SocialButton
+        provider="facebook"
+        mode={mode}
+        disabled={busy}
+        onPress={() => signInWithSocial('facebook')}
+      />
+      <ThemedText type="caption" color="ink3" style={styles.or}>
+        or use email
+      </ThemedText>
 
       <ThemedText type="label" nativeID="email-label">
         Email
@@ -200,6 +225,8 @@ function friendly(message: string) {
     return 'Please confirm your email first: tap the link in the email we sent you.';
   if (/already registered/i.test(message))
     return 'That email already has an account. Sign in instead.';
+  if (/provider is not enabled|unsupported provider/i.test(message))
+    return 'This sign-in option is not switched on yet. Use email for now.';
   if (/network|fetch/i.test(message)) return 'No connection. Check your internet and try again.';
   return message;
 }
