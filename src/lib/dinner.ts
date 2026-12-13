@@ -40,35 +40,46 @@ export type DinnerPhoto = {
   pexelsUrl?: string;
 };
 
+/** "Today's preferences" from the Confirm screen. They apply to this dinner only. */
+export type Today = {
+  /** 15/30/45/60. */
+  minutes?: number;
+  /** Cuisines for today; an empty list means any cuisine. */
+  cuisines?: string[];
+  /** 0 = comfort food … 4 = very adventurous. */
+  adventure?: number;
+};
+
 /**
- * Ask the `suggest-dinner` Edge Function for ONE dinner that fits the household.
+ * Ask the `suggest-dinner` Edge Function for dinner ideas that fit the household:
+ * one for free users, up to three to pick from for Premium.
  * Claude is called there, on the server, which also enforces allergies.
- * `skip` lists dishes already shown, so "Something else" gets a new idea.
+ * `skip` lists dishes already shown, so "Something else" gets new ideas.
  * Throws a LimitReachedError when the user has no free dinners left.
  */
 export async function suggestDinner(
   ingredients: Ingredient[],
   skip: string[] = [],
-  /** Cooking time for tonight only (15/30/45/60). Leave out to use the Household setting. */
-  minutes?: number,
-): Promise<Dinner> {
-  const { data, error } = await supabase.functions.invoke<{ dinner: Dinner; decision?: string | null }>(
-    'suggest-dinner',
-    {
-      body: {
-        ingredients: ingredients.map(toServer),
-        skip,
-        decision: getDecision(),
-        minutes,
-      },
+  today: Today = {},
+): Promise<Dinner[]> {
+  const { data, error } = await supabase.functions.invoke<{
+    dinner: Dinner;
+    dinners?: Dinner[];
+    decision?: string | null;
+  }>('suggest-dinner', {
+    body: {
+      ingredients: ingredients.map(toServer),
+      skip,
+      decision: getDecision(),
+      ...today,
     },
-  );
+  });
 
   const fallback = 'Could not pick a dinner right now. Please try again.';
   if (error) throw await functionError(error, fallback);
   if (!data?.dinner) throw new Error(fallback);
   setDecision(data.decision);
-  return data.dinner;
+  return data.dinners?.length ? data.dinners : [data.dinner];
 }
 
 const RECOOK_TIMEOUT_MS = 20_000;

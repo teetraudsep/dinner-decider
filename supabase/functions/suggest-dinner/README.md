@@ -76,6 +76,14 @@ The Household screen has a metric / US setting (`profiles.units`, added by
 write every amount, shopping-list item and oven temperature in those units. Before that
 SQL has been run, everyone gets metric. "Cook it again" reuses the saved recipe as it was.
 
+## Today's preferences and Premium's three ideas
+
+The Confirm screen can send `minutes`, `cuisines` (empty = any) and `adventure` (0-4) for
+this dinner only; they replace the Household settings for that one request.
+Premium users (`entitlements.is_premium`) get three different dinners at once in
+`dinners` (and the first one in `dinner`). Each is allergy-checked; together they count
+as one dinner. Free users get one.
+
 ## How allergies are enforced
 
 1. Confirmed ingredients that match an allergy are removed before Claude sees them.

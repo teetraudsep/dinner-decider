@@ -1,0 +1,204 @@
+import { useState } from 'react';
+import { Pressable, StyleSheet, TextInput, View } from 'react-native';
+
+import { Chip, Segmented } from '@/components/chip';
+import { ThemedText } from '@/components/themed-text';
+import { ALL_CUISINES, POPULAR_CUISINES } from '@/constants/cuisines';
+import { useTheme } from '@/hooks/use-theme';
+
+export const TIMES = ['15 min', '30 min', '45 min', '60 min'] as const;
+const MOODS = ['Comfort food', 'Mostly comfort', 'A bit of both', 'Adventurous', 'Very adventurous'];
+const MAX_MATCHES = 12;
+
+export type TodayChoice = {
+  /** e.g. "30 min" */
+  time: string;
+  /** Empty = any cuisine. */
+  cuisines: string[];
+  /** 0 = comfort food … 4 = very adventurous */
+  mood: number;
+};
+
+type Props = {
+  value: TodayChoice;
+  onChange: (value: TodayChoice) => void;
+};
+
+/**
+ * "Today's preferences" on the Confirm screen: time, cuisine and comfort vs
+ * adventurous for tonight's dinner only. Starts from the Household settings.
+ * Folded into one summary line until tapped, to keep the screen short.
+ */
+export function TodayPreferences({ value, onChange }: Props) {
+  const theme = useTheme();
+  const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState('');
+  const { time, cuisines, mood } = value;
+
+  const cuisineText = cuisines.length ? cuisines.slice(0, 2).join(', ') + (cuisines.length > 2 ? '…' : '') : 'Any cuisine';
+  const summary = `${time} · ${cuisineText} · ${MOODS[mood] ?? MOODS[1]}`;
+
+  const toggleCuisine = (c: string) => {
+    onChange({ ...value, cuisines: cuisines.includes(c) ? cuisines.filter((x) => x !== c) : [...cuisines, c] });
+    setSearch('');
+  };
+
+  const query = search.trim().toLowerCase();
+  const shown = query
+    ? [...new Set([...cuisines, ...ALL_CUISINES])].filter((c) => c.toLowerCase().includes(query)).slice(0, MAX_MATCHES)
+    : [...new Set([...cuisines, ...POPULAR_CUISINES])];
+
+  return (
+    <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.line }]}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        accessibilityLabel={`Today's preferences: ${summary}`}
+        onPress={() => setOpen((o) => !o)}
+        style={styles.head}>
+        <View style={styles.headText}>
+          <ThemedText type="label">Today&apos;s preferences</ThemedText>
+          <ThemedText type="caption" color="ink2">
+            {summary}
+          </ThemedText>
+        </View>
+        <ThemedText type="small" color="green" style={styles.link}>
+          {open ? 'Done' : 'Change ›'}
+        </ThemedText>
+      </Pressable>
+
+      {open ? (
+        <View style={styles.body}>
+          <View style={styles.group}>
+            <ThemedText type="label">How much time do you have today?</ThemedText>
+            <Segmented options={TIMES} value={time} onChange={(t) => onChange({ ...value, time: t })} />
+          </View>
+
+          <View style={styles.group}>
+            <ThemedText type="label">What cuisine today?</ThemedText>
+            <TextInput
+              accessibilityLabel="Search cuisines"
+              value={search}
+              onChangeText={setSearch}
+              placeholder="Search, e.g. Thai, Greek"
+              placeholderTextColor={theme.ink3}
+              autoCorrect={false}
+              style={[styles.search, { color: theme.ink, backgroundColor: theme.bg, borderColor: theme.line3 }]}
+            />
+            <View style={styles.chips}>
+              {query ? null : (
+                <Chip label="Any" selected={cuisines.length === 0} onPress={() => onChange({ ...value, cuisines: [] })} />
+              )}
+              {shown.map((c) => (
+                <Chip key={c} label={c} selected={cuisines.includes(c)} onPress={() => toggleCuisine(c)} />
+              ))}
+            </View>
+          </View>
+
+          <View style={styles.group}>
+            <ThemedText type="label">Comfort food or adventurous today?</ThemedText>
+            <View style={styles.scale} accessibilityRole="adjustable" accessibilityValue={{ text: MOODS[mood] }}>
+              <View style={[styles.track, { backgroundColor: theme.line3 }]} />
+              {MOODS.map((label, i) => (
+                <Pressable
+                  key={label}
+                  accessibilityRole="button"
+                  accessibilityLabel={label}
+                  accessibilityState={{ selected: i === mood }}
+                  onPress={() => onChange({ ...value, mood: i })}
+                  style={styles.dotHit}>
+                  <View
+                    style={[
+                      styles.dot,
+                      i === mood
+                        ? { backgroundColor: theme.green, width: 26, height: 26, borderRadius: 13 }
+                        : { backgroundColor: theme.surface, borderColor: theme.line3, borderWidth: 2 },
+                    ]}
+                  />
+                </Pressable>
+              ))}
+            </View>
+            <View style={styles.scaleLabels}>
+              <ThemedText type="caption" color="ink2">
+                Comfort
+              </ThemedText>
+              <ThemedText type="caption" color="ink2">
+                Adventurous
+              </ThemedText>
+            </View>
+          </View>
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  card: {
+    marginTop: 14,
+    borderRadius: 18,
+    borderWidth: 1,
+    paddingHorizontal: 16,
+  },
+  head: {
+    minHeight: 60,
+    paddingVertical: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  headText: {
+    flex: 1,
+    gap: 2,
+  },
+  link: {
+    fontWeight: 500,
+  },
+  body: {
+    gap: 18,
+    paddingBottom: 16,
+  },
+  group: {
+    gap: 8,
+  },
+  search: {
+    height: 44,
+    borderRadius: 12,
+    borderWidth: 1,
+    paddingHorizontal: 14,
+    fontSize: 16,
+  },
+  chips: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  scale: {
+    height: 44,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  track: {
+    position: 'absolute',
+    left: 22,
+    right: 22,
+    height: 4,
+    borderRadius: 2,
+  },
+  dotHit: {
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dot: {
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+  },
+  scaleLabels: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+  },
+});

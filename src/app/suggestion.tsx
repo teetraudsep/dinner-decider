@@ -1,6 +1,6 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 
 import { FoodLoader } from '@/components/food-loader';
 import { Button } from '@/components/button';
@@ -10,15 +10,21 @@ import { Screen, ScreenHeader } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
 import { useTheme } from '@/hooks/use-theme';
 import { clearDecision, LimitReachedError } from '@/lib/allowance';
-import { setChosenDinner, spiceLabel, spiceText, suggestDinner, type Dinner } from '@/lib/dinner';
+import { setChosenDinner, spiceLabel, spiceText, suggestDinner, type Dinner, type Today } from '@/lib/dinner';
 import type { Ingredient } from '@/lib/ingredients';
 
 export default function SuggestionScreen() {
   const theme = useTheme();
   // The ingredients the user confirmed on the Confirm screen, as JSON.
-  const params = useLocalSearchParams<{ ingredients?: string; minutes?: string }>();
-  // "How much time tonight?" from the Confirm screen.
-  const minutes = Number(params.minutes) || undefined;
+  const params = useLocalSearchParams<{ ingredients?: string; today?: string }>();
+  // "Today's preferences" from the Confirm screen (time, cuisine, comfort vs adventurous).
+  const today = useMemo<Today>(() => {
+    try {
+      return JSON.parse(params.today ?? '{}');
+    } catch {
+      return {};
+    }
+  }, [params.today]);
   const ingredients = useMemo<Ingredient[]>(() => {
     try {
       return JSON.parse(params.ingredients ?? '[]');
@@ -27,7 +33,10 @@ export default function SuggestionScreen() {
     }
   }, [params.ingredients]);
 
-  const [dinner, setDinner] = useState<Dinner | null>(null);
+  // One idea, or three to pick from for Premium.
+  const [options, setOptions] = useState<Dinner[] | null>(null);
+  const [picked, setPicked] = useState<number | null>(null);
+  const dinner = options ? (options.length === 1 ? options[0] : picked !== null ? options[picked] : null) : null;
   const [errorText, setErrorText] = useState('');
   // Dishes already shown, so "Something else" never repeats one.
   const [shown, setShown] = useState<string[]>([]);
@@ -37,11 +46,12 @@ export default function SuggestionScreen() {
   useEffect(() => {
     if (ingredients.length === 0) return;
     let active = true;
-    suggestDinner(ingredients, shown, minutes)
-      .then((d) => {
+    suggestDinner(ingredients, shown, today)
+      .then((list) => {
         if (!active) return;
-        setDinner(d);
-        setShown((list) => [...list, d.name]);
+        setOptions(list);
+        setPicked(null);
+        setShown((names) => [...names, ...list.map((d) => d.name)]);
       })
       .catch((err: Error) => {
         if (!active) return;
@@ -53,16 +63,49 @@ export default function SuggestionScreen() {
     };
     // `shown` is read, not watched: only a new request should ask again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ingredients, request]);
+  }, [ingredients, today, request]);
 
   // Clear the screen and ask again (for "Something else" and "Try again").
   const askAgain = () => {
-    setDinner(null);
+    setOptions(null);
+    setPicked(null);
     setErrorText('');
     setRequest((n) => n + 1);
   };
 
   const pill = [styles.pill, { backgroundColor: theme.surface, borderColor: theme.line }];
+
+  // Premium: three ideas to pick from.
+  if (options && options.length > 1 && !dinner) {
+    return (
+      <Screen
+        header={<ScreenHeader title="Pick tonight's dinner" layout="center" />}
+        gap={14}
+        footer={<Button label="Something else" variant="link" onPress={askAgain} />}>
+        {options.map((option, i) => (
+          <Pressable
+            key={option.name}
+            accessibilityRole="button"
+            accessibilityLabel={`${option.name}, ${option.minutes} minutes`}
+            onPress={() => setPicked(i)}
+            style={[styles.option, { backgroundColor: theme.surface, borderColor: theme.line }]}>
+            <DishPhoto dinner={option} height={120} />
+            <View style={styles.optionText}>
+              <ThemedText type="label" style={styles.optionName}>
+                {option.name}
+              </ThemedText>
+              <ThemedText type="small" color="ink2">
+                {option.minutes} min · {spiceText(option.spice)}
+              </ThemedText>
+              <ThemedText type="small" color="body" numberOfLines={2}>
+                {option.why}
+              </ThemedText>
+            </View>
+          </Pressable>
+        ))}
+      </Screen>
+    );
+  }
 
   if (!dinner) {
     const message = ingredients.length === 0 ? 'No ingredients yet. Go back and add a few.' : errorText;
@@ -104,7 +147,11 @@ export default function SuggestionScreen() {
               router.push('/cooking');
             }}
           />
-          <Button label="Something else" variant="link" onPress={askAgain} />
+          {options && options.length > 1 ? (
+            <Button label="Back to the 3 ideas" variant="link" onPress={() => setPicked(null)} />
+          ) : (
+            <Button label="Something else" variant="link" onPress={askAgain} />
+          )}
         </>
       }>
       <DishPhoto dinner={dinner} height={230} />
@@ -150,6 +197,19 @@ const styles = StyleSheet.create({
   },
   center: {
     textAlign: 'center',
+  },
+  option: {
+    borderRadius: 18,
+    borderWidth: 1,
+    overflow: 'hidden',
+  },
+  optionText: {
+    padding: 14,
+    gap: 4,
+  },
+  optionName: {
+    fontSize: 18,
+    lineHeight: 24,
   },
   details: {
     gap: 12,
