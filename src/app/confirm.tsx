@@ -85,7 +85,8 @@ export default function ConfirmScreen() {
       .split(',')
       .map((s) => s.trim())
       .filter((s) => s && !seen.has(s.toLowerCase()) && seen.add(s.toLowerCase()));
-    return [...items, ...names.map((name) => ({ name, qty: '' }))];
+    // New items go to the top, right under the box, so they stay in view while typing.
+    return [...names.map((name) => ({ name, qty: '' })), ...items];
   };
 
   const add = () => {
@@ -143,6 +144,36 @@ export default function ConfirmScreen() {
         </ThemedText>
       )}
 
+      <ThemedText type="caption" color="ink2" style={styles.addLabel} nativeID="add-label">
+        {photos ? 'Add something we missed' : 'Add an ingredient'}
+      </ThemedText>
+      <View style={[styles.addRow, styles.addRowSpacing]}>
+        <TextInput
+          accessibilityLabelledBy="add-label"
+          accessibilityLabel="Add something we missed"
+          value={draft}
+          onChangeText={setDraft}
+          onSubmitEditing={add}
+          submitBehavior="submit"
+          returnKeyType="done"
+          placeholder="e.g. rice, garlic"
+          placeholderTextColor={theme.ink3}
+          style={[styles.input, { borderColor: theme.dashed, color: theme.ink }]}
+        />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Add to the list"
+          accessibilityState={{ disabled: !hasDraft }}
+          disabled={!hasDraft}
+          onPress={add}
+          style={[
+            styles.addButton,
+            { backgroundColor: theme.green, opacity: hasDraft ? 1 : 0.4 },
+          ]}>
+          <ThemedText style={[styles.addText, { color: theme.onStrong }]}>+ Add</ThemedText>
+        </Pressable>
+      </View>
+
       {items.map((item, index) => (
         <View
           key={`${index}-${item.name}`}
@@ -188,36 +219,6 @@ export default function ConfirmScreen() {
           </Pressable>
         </View>
       ))}
-
-      <ThemedText type="caption" color="ink2" style={styles.addLabel} nativeID="add-label">
-        Add something we missed
-      </ThemedText>
-      <View style={styles.addRow}>
-        <TextInput
-          accessibilityLabelledBy="add-label"
-          accessibilityLabel="Add something we missed"
-          value={draft}
-          onChangeText={setDraft}
-          onSubmitEditing={add}
-          submitBehavior="submit"
-          returnKeyType="done"
-          placeholder="e.g. rice, garlic"
-          placeholderTextColor={theme.ink3}
-          style={[styles.input, { borderColor: theme.dashed, color: theme.ink }]}
-        />
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Add to the list"
-          accessibilityState={{ disabled: !hasDraft }}
-          disabled={!hasDraft}
-          onPress={add}
-          style={[
-            styles.addButton,
-            { backgroundColor: theme.green, opacity: hasDraft ? 1 : 0.4 },
-          ]}>
-          <ThemedText style={[styles.addText, { color: theme.onStrong }]}>+ Add</ThemedText>
-        </Pressable>
-      </View>
 
       {forWeek ? null : (
         <View style={styles.timeGroup}>
@@ -284,7 +285,10 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   addLabel: {
-    marginTop: 10,
+    marginTop: 2,
+  },
+  addRowSpacing: {
+    marginBottom: 10,
   },
   timeGroup: {
     marginTop: 18,
