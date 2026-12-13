@@ -8,7 +8,7 @@ import { ThemedText } from '@/components/themed-text';
 import { useTheme } from '@/hooks/use-theme';
 import { LimitReachedError } from '@/lib/allowance';
 import type { Ingredient } from '@/lib/ingredients';
-import { planWeek } from '@/lib/plan';
+import { getWantedDays, planWeek } from '@/lib/plan';
 
 /** Waits while the server plans the week, then goes back to the Weekly planner. */
 export default function PlanWeekScreen() {
@@ -68,7 +68,7 @@ export default function PlanWeekScreen() {
           <>
             <ActivityIndicator color={theme.ink2} size="large" />
             <ThemedText color="ink2" style={styles.center}>
-              {'Planning five dinners…\nThis takes about a minute.'}
+              {`Planning ${getWantedDays()} dinners…\nThis takes about a minute.`}
             </ThemedText>
           </>
         )}

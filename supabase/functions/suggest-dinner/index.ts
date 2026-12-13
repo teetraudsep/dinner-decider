@@ -17,9 +17,10 @@
 // dinner a week). The app sends the dinner it is in the middle of as "decision", so
 // "Something else" doesn't count as a new dinner (up to 6 ideas per dinner).
 //
-// Weekly planner (Premium only): the app sends { ingredients, week: true } and gets
-// five dinners plus one combined shopping list, each checked against the allergies
-// the same way. The plan is saved in the meal_plans table.
+// Weekly planner (Premium only): the app sends { ingredients, week: true, days } and
+// gets 3 to 7 dinners plus one combined shopping list, each checked against the
+// allergies the same way. { swap: { plan, day } } replaces one night's dinner.
+// Plans are saved in the meal_plans table.
 //
 // Dinner photo: after the dinner passes the allergy check, a matching food photo is
 // looked up on Pexels (free stock photos) with the secret PEXELS_API_KEY. If that
@@ -209,6 +210,8 @@ type Dinner = {
   uses: string;
   steps: string[];
   ingredients: string[];
+  /** What to buy, one item per entry (for the week planner's shopping list). */
+  buy?: string[];
   /** Short English words to find a stock photo of the dish. Not sent to the app. */
   photoSearch?: string;
 };
@@ -239,13 +242,19 @@ const OUTPUT_SCHEMA = {
       items: { type: 'string' },
       description: 'Every single ingredient in the dish, including oil, butter, sauces, stock, spices and anything to buy.',
     },
+    buy: {
+      type: 'array',
+      items: { type: 'string' },
+      description:
+        'Each item to buy from the shop, with an amount, e.g. "Chicken thighs (600 g)". The same items as "toBuy". Empty if nothing is needed.',
+    },
     photoSearch: {
       type: 'string',
       description:
         'Two to four plain English words to find a stock food photo that looks like this dish, e.g. "lemon chicken broccoli" or "vegetable stir fry". No brand names.',
     },
   },
-  required: ['name', 'shortName', 'minutes', 'serves', 'spice', 'why', 'toBuy', 'uses', 'steps', 'ingredients', 'photoSearch'],
+  required: ['name', 'shortName', 'minutes', 'serves', 'spice', 'why', 'toBuy', 'uses', 'steps', 'ingredients', 'buy', 'photoSearch'],
   additionalProperties: false,
 };
 
@@ -314,6 +323,7 @@ async function askClaudeJson<T>(
   schema: Record<string, unknown>,
   maxTokens: number,
   messages: Anthropic.Beta.BetaMessageParam[],
+  effort: 'low' | 'medium' = 'medium',
 ): Promise<T | 'refused' | null> {
   const response = await anthropic!.beta.messages.create({
     model: MODEL,
@@ -321,7 +331,7 @@ async function askClaudeJson<T>(
     // If Claude declines a request, the API retries it on a fallback model.
     ...FALLBACK,
     output_config: {
-      effort: 'medium',
+      effort,
       format: { type: 'json_schema', schema },
     },
     system,
@@ -342,36 +352,66 @@ function askClaude(messages: Anthropic.Beta.BetaMessageParam[]) {
 }
 
 // ---------- Weekly planner (Premium) ----------
+//
+// Planning is done in two quick steps so it never hits the time limit:
+//   1. Claude writes a short outline: one line per night (dish name and idea).
+//   2. Each night's full recipe is written at the same time, in parallel, with the
+//      usual allergy check and retries. The shopping list joins each dinner's "buy".
 
-const WEEK_DAYS = 5;
-const MAX_SHOPPING = 60;
+const MIN_DAYS = 3;
+const MAX_DAYS = 7;
+const MAX_SHOPPING = 80;
 
-const WEEK_SCHEMA = {
+const OUTLINE_SCHEMA = {
   type: 'object',
   properties: {
     dinners: {
       type: 'array',
-      items: OUTPUT_SCHEMA,
-      description: `Exactly ${WEEK_DAYS} different dinners, in the order to cook them.`,
-    },
-    shopping: {
-      type: 'array',
-      items: { type: 'string' },
-      description:
-        'One combined shopping list for the whole week: each item once, with a rough total amount, e.g. "Chicken thighs (600 g)". Empty if nothing is needed.',
+      items: {
+        type: 'object',
+        properties: {
+          name: { type: 'string', description: 'Full dish name.' },
+          idea: {
+            type: 'string',
+            description: 'One short line: the main ingredients, and what (if anything) to buy for it.',
+          },
+        },
+        required: ['name', 'idea'],
+        additionalProperties: false,
+      },
     },
   },
-  required: ['dinners', 'shopping'],
+  required: ['dinners'],
   additionalProperties: false,
 };
 
-const WEEK_SYSTEM = SYSTEM.replace(
-  'You pick ONE dinner for a busy family tonight, from the food they already have.',
-  `You plan ${WEEK_DAYS} weeknight dinners for a busy family, starting from the food they already have.`,
-) + `
-8. This is a plan for the week: ${WEEK_DAYS} different dinners with variety (not the same main ingredient or cuisine two nights in a row). Use fresh food that spoils quickly (fish, meat, soft vegetables, herbs) early in the week. For a week, the shopping list may be longer than three items, but keep it short and cheap. Each dinner's "toBuy" lists what that dinner needs from the shop; "shopping" combines them into one list, each item once, with total amounts. Leave basic staples and food already in the kitchen off the list.`;
+function outlineSystem(days: number): string {
+  return SYSTEM.replace(
+    'You pick ONE dinner for a busy family tonight, from the food they already have.',
+    `You plan ${days} dinners in a row for a busy family, starting from the food they already have. Give only a short outline: a dish name and one line per night.`,
+  ) + `
+8. This is a plan for ${days} nights: ${days} different dinners with variety (not the same main ingredient or cuisine two nights in a row). Use fresh food that spoils quickly (fish, meat, soft vegetables, herbs) in the first nights. Over the whole plan the shopping list may be longer than three items, but keep it short and cheap, and reuse bought items across nights where it makes sense.`;
+}
 
-type WeekReply = { dinners: Dinner[]; shopping: string[] };
+type Outline = { dinners: { name: string; idea: string }[] };
+type Pantry = { name: string; qty: string }[];
+
+/** One shopping list from every dinner's "buy" items, each item once. */
+function mergeShopping(dinners: Dinner[], rules: AllergyRule[]): string[] {
+  const seen = new Set<string>();
+  const list: string[] = [];
+  for (const d of dinners) {
+    for (const raw of Array.isArray(d.buy) ? d.buy : []) {
+      if (typeof raw !== 'string' || !raw.trim()) continue;
+      const item = raw.trim().slice(0, 120);
+      const key = item.toLowerCase();
+      if (seen.has(key) || findAllergen(item, rules)) continue;
+      seen.add(key);
+      list.push(item);
+    }
+  }
+  return list.slice(0, MAX_SHOPPING);
+}
 
 /** A dinner from Claude that has every field the app needs. */
 function isCompleteDinner(d: unknown): d is Dinner {
@@ -529,7 +569,10 @@ Deno.serve(async (req) => {
   if (userError || !userData.user) return reply(401, { error: 'Please sign in.' });
 
   // 2. What food do they have?
-  let body: { ingredients?: unknown; skip?: unknown; decision?: unknown; recook?: unknown; week?: unknown };
+  let body: {
+    ingredients?: unknown; skip?: unknown; decision?: unknown; recook?: unknown;
+    week?: unknown; days?: unknown; swap?: unknown;
+  };
   try {
     body = await req.json();
   } catch {
@@ -616,6 +659,16 @@ Deno.serve(async (req) => {
     return reply(200, { dinner });
   }
 
+  // Weekly planner: swap one night's dinner for something else (Premium).
+  const swap = body.swap as { plan?: unknown; day?: unknown } | undefined;
+  if (swap && typeof swap === 'object') {
+    const planId = typeof swap.plan === 'string' && UUID.test(swap.plan) ? swap.plan : null;
+    const day = typeof swap.day === 'number' && Number.isInteger(swap.day) ? swap.day : -1;
+    if (!planId || day < 0 || day >= MAX_DAYS) return reply(400, { error: 'Send { "swap": { "plan", "day" } }.' });
+    const ctx = { supabase, userId: userData.user.id, profile, allergies, rules, eaters, past };
+    return swapPlanDay(ctx, planId, day);
+  }
+
   const raw = Array.isArray(body.ingredients) ? body.ingredients : [];
   const ingredients = raw
     .filter((i): i is { name: string; qty?: unknown } => !!i && typeof i.name === 'string' && i.name.trim() !== '')
@@ -635,8 +688,12 @@ Deno.serve(async (req) => {
 
   const userId = userData.user.id;
 
-  // Weekly planner: five dinners and one shopping list, for Premium users only.
-  if (body.week === true) return planWeek(supabase, userId, body.decision, profile, allergies, rules, eaters, pantry, past);
+  // Weekly planner: 3 to 7 dinners and one shopping list, for Premium users only.
+  if (body.week === true) {
+    const days = typeof body.days === 'number' ? Math.round(body.days) : 5;
+    const ctx = { supabase, userId, profile, allergies, rules, eaters, past };
+    return planWeek(ctx, body.decision, pantry, Math.min(MAX_DAYS, Math.max(MIN_DAYS, days)));
+  }
 
   // 5. Does the user have a dinner left? (Checked on the server, so the app can't skip it.)
   const use = await useAllowance(userId, body.decision, 'suggestion');
@@ -656,147 +713,236 @@ Deno.serve(async (req) => {
     avoid ? `## Words to avoid (allergies)\n${avoid}` : '',
   ].filter(Boolean);
   if (extra.length) messages.push({ role: 'user', content: extra.join('\n\n') });
+  const result = await safeDinner(messages, rules);
+  if (result === 'failed') return failed(502, { error: 'Could not pick a dinner right now. Please try again.' });
+  if (result === 'unsafe') {
+    return failed(422, { error: "We couldn't find a dinner that is safe for your allergies this time. Please try again." });
+  }
+  return reply(200, { dinner: result, decision: use.decision });
+});
+
+type SafeDinner = Omit<Dinner, 'photoSearch'> & { photo: DinnerPhoto | null };
+
+/**
+ * Ask Claude for one dinner and check every word of it against the allergies
+ * (allergy rule, part 3). Up to 3 tries. Returns the dinner with its photo,
+ * 'failed' if Claude couldn't answer, or 'unsafe' if every try clashed.
+ */
+async function safeDinner(
+  messages: Anthropic.Beta.BetaMessageParam[],
+  rules: AllergyRule[],
+): Promise<SafeDinner | 'failed' | 'unsafe'> {
   for (let attempt = 0; attempt < 3; attempt++) {
     let dinner: Dinner | 'refused' | null;
     try {
       dinner = await askClaude(messages);
     } catch (err) {
       console.error('Claude request failed', err);
-      return failed(502, { error: 'Could not pick a dinner right now. Please try again.' });
+      return 'failed';
     }
-    if (dinner === 'refused' || dinner === null) {
-      return failed(502, { error: 'Could not pick a dinner right now. Please try again.' });
-    }
+    if (dinner === 'refused' || dinner === null || !isCompleteDinner(dinner)) return 'failed';
 
-    // Allergy rule, part 3: check every word of the answer on the server.
     const clash = findAllergen(dinnerText(dinner), rules);
     if (!clash) {
       const { photoSearch: _words, ...safe } = dinner;
-      const photo = await findPhoto(dinner);
-      return reply(200, { dinner: { ...safe, photo }, decision: use.decision });
+      return { ...safe, photo: await findPhoto(dinner) };
     }
 
     console.warn(`Rejected "${dinner.name}": contains "${clash.word}" (allergy: ${clash.allergy})`);
-    messages.push(
+    messages = [
+      ...messages,
       { role: 'assistant', content: JSON.stringify(dinner) },
       {
         role: 'user',
         content: `That dinner contains "${clash.word}", which this family must avoid (allergy: ${clash.allergy}). Pick a different dinner with nothing related to ${clash.allergy} in any ingredient, sauce, step, garnish or shopping item, and do not write any word from "Words to avoid", not even to say it is left out. Buying a few items is fine.`,
       },
-    );
+    ];
   }
+  return 'unsafe';
+}
 
-  return failed(422, { error: "We couldn't find a dinner that is safe for your allergies this time. Please try again." });
-});
+type PlanContext = {
+  supabase: SupabaseClient;
+  userId: string;
+  profile: Profile;
+  allergies: string[];
+  rules: AllergyRule[];
+  eaters: Member[];
+  past: PastDinner[];
+};
 
-/**
- * Plan the week: Premium only. Every dinner gets the same allergy check as a single
- * dinner; any dinner that fails is dropped, and if fewer than 3 are left Claude is
- * asked once more. The plan is saved with the server key, so the app can't fake one.
- */
-async function planWeek(
-  supabase: SupabaseClient,
-  userId: string,
-  decision: unknown,
-  profile: Profile,
-  allergies: string[],
-  rules: AllergyRule[],
-  eaters: Member[],
-  pantry: { name: string; qty: string }[],
-  past: PastDinner[],
-): Promise<Response> {
-  // Read with the user's own login: users may read their own entitlement row, and this
-  // works even where the server key has no table rights (newer Supabase projects).
-  const { data: ent, error: entError } = await supabase
+/** Premium only. Read with the user's own login (they may read their own row). */
+async function premiumCheck(ctx: PlanContext): Promise<Response | null> {
+  const { data: ent, error } = await ctx.supabase
     .from('entitlements')
     .select('is_premium')
-    .eq('user_id', userId)
+    .eq('user_id', ctx.userId)
     .maybeSingle<{ is_premium: boolean }>();
-  if (entError) {
-    console.error('Could not check Premium', entError);
+  if (error) {
+    console.error('Could not check Premium', error);
     return reply(500, { error: 'Something went wrong. Please try again.' });
   }
-  if (!ent?.is_premium) {
-    return reply(402, { error: 'The weekly planner is part of Premium.', limit: 'premium' });
-  }
+  if (!ent?.is_premium) return reply(402, { error: 'The weekly planner is part of Premium.', limit: 'premium' });
+  return null;
+}
+
+function avoidMessage(rules: AllergyRule[]): Anthropic.Beta.BetaMessageParam[] {
+  const avoid = wordsToAvoid(rules);
+  return avoid ? [{ role: 'user', content: `## Words to avoid (allergies)\n${avoid}` }] : [];
+}
+
+const TONIGHT = 'What should we have for dinner tonight?';
+
+/**
+ * Plan DAYS dinners: Premium only. A short outline first, then every recipe at the
+ * same time. Each recipe gets the full allergy check; a night that can't be made
+ * safe is left out. The plan is saved with the server key, so the app can't fake one.
+ */
+async function planWeek(ctx: PlanContext, decision: unknown, pantry: Pantry, days: number): Promise<Response> {
+  const notPremium = await premiumCheck(ctx);
+  if (notPremium) return notPremium;
 
   // Premium has no weekly limit, but a plan still counts toward the daily fair-use cap.
   // The scan just before it sends its decision, so scan + plan count as one.
-  const use = await useAllowance(userId, decision, 'suggestion');
+  const use = await useAllowance(ctx.userId, decision, 'suggestion');
   if (!use.ok) return use.response;
   const failed = async (status: number, payload: unknown) => {
-    await refundAllowance(userId, use.decision, 'suggestion');
+    await refundAllowance(ctx.userId, use.decision, 'suggestion');
+    return reply(status, payload);
+  };
+  const base = userMessage(ctx.profile, ctx.allergies, ctx.eaters, pantry, [], ctx.past);
+
+  // Step 1: the outline.
+  let outline: Outline | 'refused' | null;
+  try {
+    outline = await askClaudeJson<Outline>(
+      outlineSystem(days),
+      OUTLINE_SCHEMA,
+      4000,
+      [{ role: 'user', content: base.replace(TONIGHT, `Plan our dinners for the next ${days} nights.`) }, ...avoidMessage(ctx.rules)],
+      'low',
+    );
+  } catch (err) {
+    console.error('Week plan: outline request failed', err);
+    outline = null;
+  }
+  const nights = outline && outline !== 'refused' && Array.isArray(outline.dinners)
+    ? outline.dinners.filter((d) => d && typeof d.name === 'string' && d.name.trim()).slice(0, days)
+    : [];
+  if (nights.length === 0) {
+    console.error('Week plan: no usable outline', outline);
+    return failed(502, { error: 'Could not plan your week right now. Please try again.' });
+  }
+
+  // Step 2: every recipe at once.
+  const planList = nights.map((n, i) => `${i + 1}. ${n.name}: ${n.idea}`).join('\n');
+  const results = await Promise.all(
+    nights.map((night, i) =>
+      safeDinner(
+        [
+          {
+            role: 'user',
+            content: base.replace(
+              TONIGHT,
+              `## Our dinner plan\n${planList}\n\nWrite the full recipe for night ${i + 1}: "${night.name}" (${night.idea}). Use our kitchen food the way the plan intends, and put only what this dinner needs from the shop in "buy".`,
+            ),
+          },
+          ...avoidMessage(ctx.rules),
+        ],
+        ctx.rules,
+      ),
+    ),
+  );
+  const dinners = results.filter((r): r is SafeDinner => typeof r === 'object');
+  if (dinners.length === 0) {
+    const unsafe = results.includes('unsafe');
+    return failed(unsafe ? 422 : 502, {
+      error: unsafe
+        ? "We couldn't plan dinners that are safe for your allergies this time. Please try again."
+        : 'Could not plan your week right now. Please try again.',
+    });
+  }
+  const shopping = mergeShopping(dinners as Dinner[], ctx.rules);
+
+  const { data: saved, error: saveError } = await admin
+    .from('meal_plans')
+    .insert({ user_id: ctx.userId, dinners, shopping, pantry, decision_id: use.decision })
+    .select('id, created_at')
+    .single<{ id: string; created_at: string }>();
+  if (saveError) {
+    console.error('Could not save the meal plan', saveError);
+    const missing = ['42P01', 'PGRST205', 'PGRST204', '42703'].includes(saveError.code ?? '');
+    return failed(500, {
+      error: missing ? 'The weekly planner needs its new SQL step in Supabase.' : 'Could not save your plan. Please try again.',
+    });
+  }
+  return reply(200, { plan: { ...saved, dinners, shopping, checked: [], done: [] }, decision: use.decision });
+}
+
+type SavedPlan = {
+  id: string;
+  created_at: string;
+  dinners: Dinner[];
+  shopping: string[];
+  checked: string[];
+  done: number[];
+  pantry: Pantry;
+  decision_id: string | null;
+};
+
+/** Swap one night's dinner for something different, and rebuild the shopping list. */
+async function swapPlanDay(ctx: PlanContext, planId: string, day: number): Promise<Response> {
+  const notPremium = await premiumCheck(ctx);
+  if (notPremium) return notPremium;
+
+  const { data: plan, error } = await ctx.supabase
+    .from('meal_plans')
+    .select('*')
+    .eq('id', planId)
+    .maybeSingle<SavedPlan>();
+  if (error || !plan) {
+    if (error) console.error('Could not load the meal plan', error);
+    return reply(404, { error: "We couldn't find that plan." });
+  }
+  if (!Array.isArray(plan.dinners) || day >= plan.dinners.length) return reply(400, { error: 'That day is not in the plan.' });
+
+  // Counts toward the plan's own decision (up to 6 ideas), then the fair-use cap.
+  const use = await useAllowance(ctx.userId, plan.decision_id, 'suggestion');
+  if (!use.ok) return use.response;
+  const failed = async (status: number, payload: unknown) => {
+    await refundAllowance(ctx.userId, use.decision, 'suggestion');
     return reply(status, payload);
   };
 
-  const question = userMessage(profile, allergies, eaters, pantry, [], past).replace(
-    'What should we have for dinner tonight?',
-    `Plan our dinners for the next ${WEEK_DAYS} days.`,
+  const pantry = (Array.isArray(plan.pantry) ? plan.pantry : []).filter((i) => !findAllergen(i.name, ctx.rules));
+  const names = plan.dinners.map((d) => d.name);
+  const others = names.filter((_, i) => i !== day).map((n) => `- ${n}`).join('\n');
+  const question = userMessage(ctx.profile, ctx.allergies, ctx.eaters, pantry, names, ctx.past).replace(
+    TONIGHT,
+    `This is for night ${day + 1} of our dinner plan. The other nights are:\n${others || '- (none)'}\nPick something different from all of them. Put only what this dinner needs from the shop in "buy".`,
   );
-  const messages: Anthropic.Beta.BetaMessageParam[] = [{ role: 'user', content: question }];
-  const avoid = wordsToAvoid(rules);
-  if (avoid) messages.push({ role: 'user', content: `## Words to avoid (allergies)\n${avoid}` });
-
-  const started = Date.now();
-  for (let attempt = 0; attempt < 2; attempt++) {
-    let week: WeekReply | 'refused' | null;
-    try {
-      // Keep max_tokens at 16000 or less: above about 21000 the Anthropic SDK refuses a
-      // non-streaming request up front ("streaming is required"). Five dinners need ~5000.
-      week = await askClaudeJson<WeekReply>(WEEK_SYSTEM, WEEK_SCHEMA, 16000, messages);
-    } catch (err) {
-      console.error('Week plan: Claude request failed', err);
-      return failed(502, { error: 'Could not plan your week right now. Please try again.' });
-    }
-    if (week === 'refused' || week === null || !Array.isArray(week.dinners)) {
-      console.error('Week plan: no usable answer from Claude', week === 'refused' ? 'refused' : 'unreadable');
-      return failed(502, { error: 'Could not plan your week right now. Please try again.' });
-    }
-
-    // Allergy rule, part 3, for every dinner and every shopping item.
-    const rejected: string[] = [];
-    const safe = week.dinners.filter(isCompleteDinner).filter((d) => {
-      const clash = findAllergen(dinnerText(d), rules);
-      if (clash) {
-        console.warn(`Rejected "${d.name}": contains "${clash.word}" (allergy: ${clash.allergy})`);
-        rejected.push(`"${d.name}" contains "${clash.word}" (allergy: ${clash.allergy})`);
-      }
-      return !clash;
-    }).slice(0, WEEK_DAYS);
-    const shopping = (Array.isArray(week.shopping) ? week.shopping : [])
-      .filter((s): s is string => typeof s === 'string' && s.trim() !== '')
-      .map((s) => s.trim().slice(0, 120))
-      .filter((s) => !findAllergen(s, rules))
-      .slice(0, MAX_SHOPPING);
-
-    if (safe.length >= 3) {
-      const photos = await Promise.all(safe.map(findPhoto));
-      const dinners = safe.map(({ photoSearch: _words, ...d }, i) => ({ ...d, photo: photos[i] }));
-      const { data: saved, error: saveError } = await admin
-        .from('meal_plans')
-        .insert({ user_id: userId, dinners, shopping })
-        .select('id, created_at')
-        .single<{ id: string; created_at: string }>();
-      if (saveError) {
-        console.error('Could not save the meal plan', saveError);
-        const missing = saveError.code === '42P01' || saveError.code === 'PGRST205';
-        return failed(500, {
-          error: missing ? 'The weekly planner is not set up yet.' : 'Could not save your plan. Please try again.',
-        });
-      }
-      return reply(200, { plan: { ...saved, dinners, shopping, checked: [] }, decision: use.decision });
-    }
-
-    // Too slow to try again safely within the function's time limit.
-    if (Date.now() - started > 60_000) break;
-    messages.push(
-      { role: 'assistant', content: JSON.stringify(week) },
-      {
-        role: 'user',
-        content: `Some of those dinners are not safe for this family: ${rejected.join('; ') || 'too few complete dinners'}. Plan the ${WEEK_DAYS} dinners again with nothing related to these allergies in any ingredient, sauce, step, garnish or shopping item, and do not write any word from "Words to avoid".`,
-      },
-    );
+  const result = await safeDinner([{ role: 'user', content: question }, ...avoidMessage(ctx.rules)], ctx.rules);
+  if (result === 'failed') return failed(502, { error: 'Could not find another dinner right now. Please try again.' });
+  if (result === 'unsafe') {
+    return failed(422, { error: "We couldn't find another dinner that is safe for your allergies. Please try again." });
   }
 
-  return failed(422, { error: "We couldn't plan a week that is safe for your allergies this time. Please try again." });
+  const dinners = plan.dinners.map((d, i) => (i === day ? (result as Dinner) : d));
+  // Plans made before "buy" existed keep their old list, plus the new dinner's items.
+  const shopping = dinners.every((d) => Array.isArray(d.buy))
+    ? mergeShopping(dinners, ctx.rules)
+    : [...new Set([...(plan.shopping ?? []), ...mergeShopping([result as Dinner], ctx.rules)])];
+  const checked = (plan.checked ?? []).filter((c) => shopping.includes(c));
+  const done = (plan.done ?? []).filter((d) => d !== day);
+
+  const { error: saveError } = await admin
+    .from('meal_plans')
+    .update({ dinners, shopping, checked, done })
+    .eq('id', plan.id)
+    .eq('user_id', ctx.userId);
+  if (saveError) {
+    console.error('Could not save the swapped dinner', saveError);
+    return failed(500, { error: 'Could not save the new dinner. Please try again.' });
+  }
+  return reply(200, { plan: { id: plan.id, created_at: plan.created_at, dinners, shopping, checked, done } });
 }
