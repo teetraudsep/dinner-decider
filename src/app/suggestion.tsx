@@ -2,6 +2,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
+import { AllergyNote } from '@/components/allergy-note';
 import { FoodLoader } from '@/components/food-loader';
 import { Button } from '@/components/button';
 import { DishPhoto } from '@/components/dish-photo';
@@ -182,6 +183,7 @@ export default function SuggestionScreen() {
         <ThemedText type="small" color="ink2">
           {dinner.toBuy}
         </ThemedText>
+        <AllergyNote />
       </View>
     </Screen>
   );

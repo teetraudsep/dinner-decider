@@ -1,6 +1,7 @@
 import { router } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 
+import { AllergyNote } from '@/components/allergy-note';
 import { Button } from '@/components/button';
 import { DishPhoto } from '@/components/dish-photo';
 import { BackButton, Screen } from '@/components/screen';
@@ -66,6 +67,8 @@ export default function CookingScreen() {
           </View>
         ))}
       </View>
+
+      <AllergyNote />
     </Screen>
   );
 }

@@ -41,6 +41,7 @@ function AppStack() {
         <Stack.Protected guard={!!session}>
           <Stack.Screen name="index" />
           <Stack.Screen name="capture" options={{ animation: 'slide_from_bottom' }} />
+          <Stack.Screen name="ai-consent" options={{ animation: 'slide_from_bottom' }} />
           <Stack.Screen name="confirm" />
           <Stack.Screen name="suggestion" />
           <Stack.Screen name="cooking" />
