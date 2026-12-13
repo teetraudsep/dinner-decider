@@ -55,6 +55,13 @@ the function sends Claude the last 30 dinners with their stars, tags and notes. 
 anything rated badly or tagged "Not again", avoids repeating a dinner from the last 3 days,
 and may bring back dinners the family loved. If the table is missing, it simply skips this.
 
+## Recipe measurements
+
+The Household screen has a metric / US setting (`profiles.units`, added by
+`supabase/migrations/20261219000000_add_recipe_units.sql`). The function tells Claude to
+write every amount, shopping-list item and oven temperature in those units. Before that
+SQL has been run, everyone gets metric. "Cook it again" reuses the saved recipe as it was.
+
 ## How allergies are enforced
 
 1. Confirmed ingredients that match an allergy are removed before Claude sees them.

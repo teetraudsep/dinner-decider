@@ -6,6 +6,7 @@ import { Button } from '@/components/button';
 import { Chip, Segmented } from '@/components/chip';
 import { Screen, ScreenHeader, goBack } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
+import { ALL_CUISINES, MAX_CUISINES, POPULAR_CUISINES } from '@/constants/cuisines';
 import { useTheme } from '@/hooks/use-theme';
 import { useAuth } from '@/lib/auth';
 import { listFamily } from '@/lib/family';
@@ -14,14 +15,20 @@ import { supabase } from '@/lib/supabase';
 
 const TIMES = ['15 min', '30 min', '45 min', '60 min'] as const;
 const SPICE = ['Mild', 'Medium', 'Hot'] as const;
-const CUISINES = ['Italian', 'Asian', 'Mexican', 'Home-style', 'Indian'];
+const UNITS = ['Metric (g, °C)', 'US (cups, °F)'] as const;
+const MAX_MATCHES = 12;
 const MOOD_STEPS = 5;
 
 const timeLabel = (m: number) => `${m} min`;
 const spiceLabel = (s: Profile['spiceLevel']) => s[0].toUpperCase() + s.slice(1);
+const unitsLabel = (u: Profile['units']) => (u === 'us' ? UNITS[1] : UNITS[0]);
+const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
 function errorText(e: unknown) {
   const msg = (e as { message?: string }).message ?? String(e);
+  if (/units/.test(msg) && /(does not exist|could not find)/i.test(msg)) {
+    return 'The measurements setting is missing in the database. Run supabase/migrations/20261219000000_add_recipe_units.sql in the Supabase SQL Editor.';
+  }
   if (/profiles/.test(msg) && /(does not exist|could not find)/i.test(msg)) {
     return 'The profiles table is missing. Run the SQL from supabase/migrations in the Supabase SQL Editor.';
   }
@@ -46,6 +53,8 @@ export default function ProfileScreen() {
   const [spice, setSpice] = useState<string>(spiceLabel(d.spiceLevel));
   const [cuisines, setCuisines] = useState(d.favoriteCuisines);
   const [mood, setMood] = useState(d.adventurousness);
+  const [units, setUnits] = useState<string>(unitsLabel(d.units));
+  const [search, setSearch] = useState('');
 
   useEffect(() => {
     if (!userId) return;
@@ -58,6 +67,7 @@ export default function ProfileScreen() {
         setSpice(spiceLabel(p.spiceLevel));
         setCuisines(p.favoriteCuisines);
         setMood(p.adventurousness);
+        setUnits(unitsLabel(p.units));
       })
       .catch((e) => Alert.alert('Could not load your profile', errorText(e)))
       .finally(() => setLoaded(true));
@@ -88,6 +98,7 @@ export default function ProfileScreen() {
         spiceLevel: spice.toLowerCase() as Profile['spiceLevel'],
         favoriteCuisines: cuisines,
         adventurousness: mood,
+        units: units === UNITS[1] ? 'us' : 'metric',
       });
       goBack();
     } catch (e) {
@@ -97,8 +108,25 @@ export default function ProfileScreen() {
     }
   };
 
-  const toggleCuisine = (c: string) =>
+  const toggleCuisine = (c: string) => {
+    if (!cuisines.includes(c) && cuisines.length >= MAX_CUISINES) {
+      Alert.alert(`Up to ${MAX_CUISINES} cuisines`, 'Tap one you picked to remove it first.');
+      return;
+    }
     setCuisines((list) => (list.includes(c) ? list.filter((x) => x !== c) : [...list, c]));
+    setSearch('');
+  };
+
+  // No search: your picks first, then the popular ones. Searching: anything that matches,
+  // plus "Add …" for a cuisine that isn't on the list.
+  const query = search.trim();
+  const shownCuisines = query
+    ? [...new Set([...cuisines, ...ALL_CUISINES])]
+        .filter((c) => c.toLowerCase().includes(query.toLowerCase()))
+        .slice(0, MAX_MATCHES)
+    : [...new Set([...cuisines, ...POPULAR_CUISINES])];
+  const canAddCustom =
+    query.length > 1 && ![...cuisines, ...ALL_CUISINES].some((c) => sameName(c, query));
 
   const input = [styles.input, { color: theme.ink2 }];
   const divider = { borderBottomWidth: 1, borderBottomColor: theme.divider };
@@ -182,8 +210,21 @@ export default function ProfileScreen() {
 
       <View style={styles.group}>
         <ThemedText type="label">Favorite cuisines</ThemedText>
+        <TextInput
+          accessibilityLabel="Search cuisines"
+          value={search}
+          onChangeText={setSearch}
+          placeholder="Search more, e.g. Thai, Greek, Korean"
+          placeholderTextColor={theme.ink3}
+          autoCorrect={false}
+          returnKeyType="done"
+          style={[
+            styles.search,
+            { color: theme.ink, backgroundColor: theme.surface, borderColor: theme.line3 },
+          ]}
+        />
         <View style={styles.chips}>
-          {CUISINES.map((c) => (
+          {shownCuisines.map((c) => (
             <Chip
               key={c}
               label={c}
@@ -191,7 +232,24 @@ export default function ProfileScreen() {
               onPress={() => toggleCuisine(c)}
             />
           ))}
+          {canAddCustom ? (
+            <Chip
+              label={`+ Add "${query}"`}
+              selected={false}
+              onPress={() => toggleCuisine(query[0].toUpperCase() + query.slice(1))}
+            />
+          ) : null}
         </View>
+        {query && !shownCuisines.length && !canAddCustom ? (
+          <ThemedText type="caption" color="ink2">
+            Nothing found.
+          </ThemedText>
+        ) : null}
+      </View>
+
+      <View style={styles.group}>
+        <ThemedText type="label">Recipe measurements</ThemedText>
+        <Segmented options={UNITS} value={units} onChange={setUnits} />
       </View>
 
       <View style={styles.group}>
@@ -271,6 +329,13 @@ const styles = StyleSheet.create({
   },
   group: {
     gap: 8,
+  },
+  search: {
+    height: 44,
+    borderRadius: 12,
+    borderWidth: 1,
+    paddingHorizontal: 14,
+    fontSize: 16,
   },
   chips: {
     flexDirection: 'row',
