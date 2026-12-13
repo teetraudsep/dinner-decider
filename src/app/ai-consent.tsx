@@ -14,6 +14,7 @@ const SENT = [
   'The photos you take of your fridge and pantry',
   'The ingredients you confirm or type',
   "Your household settings: allergies, picky eaters, cooking time, spice level and favourite cuisines",
+  "Family members you add: their first name, age, likes, dislikes and allergies",
 ];
 
 /**
