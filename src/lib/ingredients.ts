@@ -4,7 +4,16 @@ import { functionError, getDecision, setDecision } from '@/lib/allowance';
 import { supabase } from '@/lib/supabase';
 
 /** One food item, as shown on the Confirm screen. */
-export type Ingredient = { name: string; qty: string; maybe?: boolean };
+export type Ingredient = {
+  name: string;
+  qty: string;
+  maybe?: boolean;
+  /** Tapped on the Confirm screen: the dinner must be built around it. */
+  must?: boolean;
+};
+
+/** What the server gets for each ingredient. */
+export const toServer = ({ name, qty, must }: Ingredient) => ({ name, qty, ...(must ? { must } : {}) });
 
 /** A photo the user took or picked, still on the phone. */
 export type LocalPhoto = { uri: string; width?: number; height?: number };

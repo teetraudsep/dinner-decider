@@ -301,7 +301,7 @@ function userMessage(
   profile: Profile,
   allergies: string[],
   eaters: Member[],
-  pantry: { name: string; qty: string }[],
+  pantry: { name: string; qty: string; must?: boolean }[],
   skip: string[],
   past: PastDinner[],
 ): string {
@@ -320,8 +320,13 @@ function userMessage(
   lines.push(
     '',
     '## Food in our kitchen',
-    ...pantry.map((i) => `- ${i.name}${i.qty ? ` (${i.qty})` : ''}`),
+    ...pantry.map((i) => `- ${i.name}${i.qty ? ` (${i.qty})` : ''}${i.must ? ' — MUST USE' : ''}`),
   );
+  // Ingredients the user tapped on the Confirm screen. (Any that clash with an allergy
+  // were already taken out of the kitchen list, so allergies still win.)
+  if (pantry.some((i) => i.must)) {
+    lines.push('', 'Build the dinner around the items marked MUST USE: every one of them must be used.');
+  }
   if (past.length) lines.push('', '## Past dinners (newest first)', ...past.map(pastLine));
   if (skip.length) lines.push('', '## Already suggested (pick something different)', ...skip.map((s) => `- ${s}`));
   lines.push('', 'What should we have for dinner tonight?');
@@ -404,7 +409,7 @@ function outlineSystem(days: number): string {
 }
 
 type Outline = { dinners: { name: string; idea: string }[] };
-type Pantry = { name: string; qty: string }[];
+type Pantry = { name: string; qty: string; must?: boolean }[];
 
 /** One shopping list from every dinner's "buy" items, each item once. */
 function mergeShopping(dinners: Dinner[], rules: AllergyRule[]): string[] {
@@ -749,8 +754,12 @@ Deno.serve(async (req) => {
 
   const raw = Array.isArray(body.ingredients) ? body.ingredients : [];
   const ingredients = raw
-    .filter((i): i is { name: string; qty?: unknown } => !!i && typeof i.name === 'string' && i.name.trim() !== '')
-    .map((i) => ({ name: i.name.trim().slice(0, 80), qty: typeof i.qty === 'string' ? i.qty.trim().slice(0, 40) : '' }));
+    .filter((i): i is { name: string; qty?: unknown; must?: unknown } => !!i && typeof i.name === 'string' && i.name.trim() !== '')
+    .map((i) => ({
+      name: i.name.trim().slice(0, 80),
+      qty: typeof i.qty === 'string' ? i.qty.trim().slice(0, 40) : '',
+      ...(i.must === true ? { must: true } : {}),
+    }));
   if (ingredients.length === 0 || ingredients.length > MAX_INGREDIENTS) {
     return reply(400, { error: `Send between 1 and ${MAX_INGREDIENTS} ingredients.` });
   }
@@ -786,23 +795,7 @@ Deno.serve(async (req) => {
     { role: 'user', content: userMessage(profile, allergies, eaters, pantry, skip, past) },
   ];
   const avoid = wordsToAvoid(rules);
-  // "Main ingredient tonight" from the app, for this dinner only. Allergies still win:
-  // a choice that clashes with an allergy is ignored.
-  const PROTEINS: Record<string, { ask: string; words: string }> = {
-    beef: { ask: 'Make beef the main ingredient tonight.', words: 'beef' },
-    pork: { ask: 'Make pork the main ingredient tonight.', words: 'pork' },
-    chicken: { ask: 'Make chicken the main ingredient tonight.', words: 'chicken' },
-    fish: { ask: 'Make fish the main ingredient tonight.', words: 'fish salmon cod' },
-    seafood: { ask: 'Make seafood (for example prawns or mussels) the main ingredient tonight.', words: 'seafood shrimp prawn mussel' },
-    vegetarian: { ask: 'Make it vegetarian tonight: no meat, chicken, fish or seafood.', words: '' },
-  };
-  const protein = PROTEINS[String((body as { protein?: unknown }).protein)];
-  const proteinAsk =
-    protein && !findAllergen(protein.words, rules)
-      ? `${protein.ask} If it isn't in our kitchen, put it on the shopping list.`
-      : '';
   const extra = [
-    proteinAsk,
     pantry.length === 0 ? 'Nothing in our kitchen is safe for us, so plan a dinner we can buy everything for.' : '',
     avoid ? `## Words to avoid (allergies)\n${avoid}` : '',
   ].filter(Boolean);

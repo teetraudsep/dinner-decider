@@ -1,7 +1,7 @@
 import { FunctionsFetchError } from '@supabase/supabase-js';
 
 import { functionError, getDecision, setDecision } from '@/lib/allowance';
-import type { Ingredient } from '@/lib/ingredients';
+import { toServer, type Ingredient } from '@/lib/ingredients';
 import { supabase } from '@/lib/supabase';
 
 /** One dinner idea, as the `suggest-dinner` Edge Function returns it. */
@@ -51,18 +51,15 @@ export async function suggestDinner(
   skip: string[] = [],
   /** Cooking time for tonight only (15/30/45/60). Leave out to use the Household setting. */
   minutes?: number,
-  /** Main ingredient for tonight only, e.g. "chicken". Leave out for any. */
-  protein?: string,
 ): Promise<Dinner> {
   const { data, error } = await supabase.functions.invoke<{ dinner: Dinner; decision?: string | null }>(
     'suggest-dinner',
     {
       body: {
-        ingredients: ingredients.map(({ name, qty }) => ({ name, qty })),
+        ingredients: ingredients.map(toServer),
         skip,
         decision: getDecision(),
         minutes,
-        protein,
       },
     },
   );
