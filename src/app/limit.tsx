@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Alert, Linking, StyleSheet, View } from 'react-native';
 
 import { Button } from '@/components/button';
 import { Icon } from '@/components/icon';
@@ -8,6 +8,17 @@ import { Screen } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
 import { useTheme } from '@/hooks/use-theme';
 import { dayName, getAllowance, trialDaysLeft, type Allowance } from '@/lib/allowance';
+import { useAuth } from '@/lib/auth';
+import {
+  buy,
+  loadPlans,
+  manageSubscription,
+  paymentsReady,
+  PRIVACY_URL,
+  restore,
+  TERMS_URL,
+  type Plans,
+} from '@/lib/purchases';
 
 const PERKS = [
   'Unlimited dinner decisions',
@@ -16,9 +27,12 @@ const PERKS = [
   'Keep your favourite dinners',
 ];
 
-// Planned prices. Payments come later via Apple in-app subscriptions.
+// Shown until Apple's local prices have loaded.
 const MONTHLY = '€6.99';
 const YEARLY = '€49.99';
+
+const PENDING =
+  'Thank you! Your payment went through. Premium switches on within a minute: pull Home down or reopen this screen.';
 
 /** Headline and one line under it, depending on where the user stands. */
 function message(a: Allowance | null): { title: string; body: string } {
@@ -56,17 +70,51 @@ function message(a: Allowance | null): { title: string; body: string } {
 /**
  * Shown when the free weekly limit is used up (and from the locked planner).
  * The server decides the limit; this screen only explains it.
- * Payments come later via Apple in-app subscriptions, so the buy button is disabled for now.
+ * Premium is bought here (Apple subscriptions via RevenueCat). The server switches
+ * Premium on once RevenueCat tells it about the purchase.
  */
 export default function LimitScreen() {
   const theme = useTheme();
+  const { session } = useAuth();
+  const userId = session?.user.id;
   const [allowance, setAllowance] = useState<Allowance | null>(null);
+  const [plans, setPlans] = useState<Plans | null>(null);
+  const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     getAllowance().then(setAllowance);
   }, []);
 
+  useEffect(() => {
+    if (!userId || !paymentsReady) return;
+    loadPlans(userId)
+      .then(setPlans)
+      .catch((e) => console.warn('Could not load Premium plans', e));
+  }, [userId]);
+
   const { title, body } = message(allowance);
+  const isPremium = allowance?.plan === 'premium';
+  const monthly = plans?.monthly;
+  const yearly = plans?.yearly;
+
+  const run = async (action: () => Promise<string>) => {
+    setBusy(true);
+    try {
+      const result = await action();
+      if (result === 'premium') {
+        setAllowance(await getAllowance());
+        Alert.alert("You're Premium!", 'Unlimited dinners, the weekly planner and favourites are unlocked.');
+      } else if (result === 'pending') {
+        Alert.alert('Almost there', PENDING);
+      } else if (result === 'none') {
+        Alert.alert('Nothing to restore', 'We found no Premium subscription for this Apple ID.');
+      }
+    } catch (e) {
+      Alert.alert('Something went wrong', (e as Error).message ?? 'Please try again.');
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return (
     <Screen
@@ -74,10 +122,37 @@ export default function LimitScreen() {
       contentStyle={styles.content}
       footer={
         <>
-          <Button label={`Go Premium · ${MONTHLY}/month`} onPress={() => {}} disabled />
-          <ThemedText type="caption" color="ink2" style={styles.center}>
-            or {YEARLY}/year · coming soon
-          </ThemedText>
+          {isPremium ? (
+            <Button label="Manage subscription" variant="strong" onPress={manageSubscription} />
+          ) : (
+            <>
+              <Button
+                label={`Yearly · ${yearly?.product.priceString ?? YEARLY}/year`}
+                onPress={() => yearly && run(() => buy(yearly))}
+                disabled={!yearly || busy}
+              />
+              <Button
+                label={`Monthly · ${monthly?.product.priceString ?? MONTHLY}/month`}
+                variant="strong"
+                onPress={() => monthly && run(() => buy(monthly))}
+                disabled={!monthly || busy}
+              />
+              <ThemedText type="caption" color="ink2" style={styles.center}>
+                {paymentsReady
+                  ? 'Renews automatically. Cancel any time in your Apple ID settings.'
+                  : 'Coming soon'}
+              </ThemedText>
+              {paymentsReady && (
+                <View style={styles.links}>
+                  <Button label="Restore purchases" variant="link" onPress={() => run(restore)} disabled={busy} />
+                  <Button label="Terms" variant="link" onPress={() => Linking.openURL(TERMS_URL)} />
+                  {PRIVACY_URL ? (
+                    <Button label="Privacy" variant="link" onPress={() => Linking.openURL(PRIVACY_URL)} />
+                  ) : null}
+                </View>
+              )}
+            </>
+          )}
           <Button label="Maybe later" variant="link" onPress={() => router.dismissTo('/')} />
         </>
       }>
@@ -107,6 +182,7 @@ export default function LimitScreen() {
 const styles = StyleSheet.create({
   content: { paddingTop: 40 },
   center: { textAlign: 'center' },
+  links: { flexDirection: 'row', justifyContent: 'center', flexWrap: 'wrap', columnGap: 16 },
   check: {
     width: 72,
     height: 72,

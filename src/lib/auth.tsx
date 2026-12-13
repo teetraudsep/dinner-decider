@@ -1,6 +1,7 @@
 import type { Session } from '@supabase/supabase-js';
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 
+import { disconnectPurchases } from '@/lib/purchases';
 import { supabase } from '@/lib/supabase';
 
 type AuthState = {
@@ -22,6 +23,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     const { data } = supabase.auth.onAuthStateChange((_event, session) => {
       setState({ session, loading: false });
+      // A purchase must never end up on the wrong account.
+      if (!session) disconnectPurchases();
     });
     return () => data.subscription.unsubscribe();
   }, []);
