@@ -4,6 +4,7 @@ import { Alert, Pressable, StyleSheet, TextInput, View } from 'react-native';
 
 import { Button } from '@/components/button';
 import { Chip } from '@/components/chip';
+import { DinnerPhotoButton } from '@/components/dinner-photo-button';
 import { Icon } from '@/components/icon';
 import { Screen } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
@@ -33,6 +34,10 @@ export default function RateScreen() {
   const [rating, setRating] = useState(0);
   const [tags, setTags] = useState<string[]>([]);
   const [note, setNote] = useState('');
+  const [photoUrl, setPhotoUrl] = useState<string | null>(null);
+
+  // The row this rating belongs to (just cooked: saved once, see markCooked).
+  const dinnerId = async () => savedId ?? (chosen ? await markCooked(chosen) : null);
 
   const toggle = (tag: string) =>
     setTags((t) => (t.includes(tag) ? t.filter((x) => x !== tag) : [...t, tag]));
@@ -49,6 +54,7 @@ export default function RateScreen() {
           if (d.stars) setRating(d.stars);
           setTags(d.tags);
           setNote(d.note);
+          setPhotoUrl(d.photoUrl);
         })
         .catch(() => {});
     } else if (chosen) {
@@ -62,7 +68,7 @@ export default function RateScreen() {
   const save = async () => {
     setSaving(true);
     try {
-      const id = savedId ?? (chosen ? await markCooked(chosen) : null);
+      const id = await dinnerId();
       if (id) await rateDinner(id, { stars: rating, tags, note });
       goHome();
       router.push('/history');
@@ -112,6 +118,8 @@ export default function RateScreen() {
           </Pressable>
         ))}
       </View>
+
+      <DinnerPhotoButton dinnerId={dinnerId} photoUrl={photoUrl} onSaved={setPhotoUrl} />
 
       <View style={styles.group}>
         <ThemedText type="label">Anything to remember?</ThemedText>

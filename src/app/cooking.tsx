@@ -45,7 +45,7 @@ export default function CookingScreen() {
           onPress={() => router.push('/rate')}
         />
       }>
-      {dinner.photo ? <DishPhoto dinner={dinner} height={170} /> : null}
+      {dinner.photo || dinner.ownPhotoUrl ? <DishPhoto dinner={dinner} height={170} /> : null}
 
       <View style={[styles.uses, { backgroundColor: theme.bg }]}>
         <ThemedText type="overline" color="ink2">
