@@ -741,12 +741,15 @@ async function planWeek(
   for (let attempt = 0; attempt < 2; attempt++) {
     let week: WeekReply | 'refused' | null;
     try {
-      week = await askClaudeJson<WeekReply>(WEEK_SYSTEM, WEEK_SCHEMA, 24000, messages);
+      // Keep max_tokens at 16000 or less: above about 21000 the Anthropic SDK refuses a
+      // non-streaming request up front ("streaming is required"). Five dinners need ~5000.
+      week = await askClaudeJson<WeekReply>(WEEK_SYSTEM, WEEK_SCHEMA, 16000, messages);
     } catch (err) {
-      console.error('Claude request failed', err);
+      console.error('Week plan: Claude request failed', err);
       return failed(502, { error: 'Could not plan your week right now. Please try again.' });
     }
     if (week === 'refused' || week === null || !Array.isArray(week.dinners)) {
+      console.error('Week plan: no usable answer from Claude', week === 'refused' ? 'refused' : 'unreadable');
       return failed(502, { error: 'Could not plan your week right now. Please try again.' });
     }
 
