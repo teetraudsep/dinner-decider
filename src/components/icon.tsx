@@ -18,6 +18,8 @@ const ICONS = {
   star: { ios: 'star', android: 'star', web: 'star' },
   starFilled: { ios: 'star.fill', android: 'star', web: 'star' },
   again: { ios: 'arrow.counterclockwise', android: 'replay', web: 'replay' },
+  heart: { ios: 'heart', android: 'favorite_border', web: 'favorite_border' },
+  heartFilled: { ios: 'heart.fill', android: 'favorite', web: 'favorite' },
 } as const;
 
 export type IconName = keyof typeof ICONS;

@@ -8,13 +8,22 @@ import { Screen, ScreenHeader } from '@/components/screen';
 import { Stars } from '@/components/stars';
 import { ThemedText } from '@/components/themed-text';
 import { useTheme } from '@/hooks/use-theme';
+import { getAllowance } from '@/lib/allowance';
 import { recookDinner, setChosenDinner } from '@/lib/dinner';
-import { historyErrorText, listCookedDinners, whenText, type CookedDinner } from '@/lib/history';
+import {
+  FavoritesNeedPremiumError,
+  historyErrorText,
+  listCookedDinners,
+  setFavorite,
+  whenText,
+  type CookedDinner,
+} from '@/lib/history';
 
 const FILTERS = {
   All: () => true,
-  Loved: (stars: number | null) => stars !== null && stars >= 4,
-  'Not again': (stars: number | null) => stars !== null && stars <= 2,
+  Favourites: (m: CookedDinner) => m.favorite,
+  Loved: (m: CookedDinner) => m.stars !== null && m.stars >= 4,
+  'Not again': (m: CookedDinner) => m.stars !== null && m.stars <= 2,
 } as const;
 
 type Filter = keyof typeof FILTERS;
@@ -26,6 +35,23 @@ export default function HistoryScreen() {
   const [filter, setFilter] = useState<Filter>('All');
   const [dinners, setDinners] = useState<CookedDinner[] | null>(null);
   const [opening, setOpening] = useState<string | null>(null);
+  const [isPremium, setIsPremium] = useState(false);
+
+  // Heart a dinner (Premium). Free users see the Premium screen instead.
+  const toggleFavorite = (meal: CookedDinner) => {
+    if (!isPremium && !meal.favorite) {
+      router.push('/limit');
+      return;
+    }
+    const flip = (on: boolean) =>
+      setDinners((list) => list && list.map((m) => (m.id === meal.id ? { ...m, favorite: on } : m)));
+    flip(!meal.favorite);
+    setFavorite(meal.id, !meal.favorite).catch((e) => {
+      flip(meal.favorite);
+      if (e instanceof FavoritesNeedPremiumError) router.push('/limit');
+      else Alert.alert('Could not save', historyErrorText(e));
+    });
+  };
 
   // Open the recipe to cook it again (the server re-checks today's allergies).
   const cookAgain = async (meal: CookedDinner) => {
@@ -45,6 +71,7 @@ export default function HistoryScreen() {
   useFocusEffect(
     useCallback(() => {
       let active = true;
+      getAllowance().then((a) => active && setIsPremium(a?.plan === 'premium'));
       listCookedDinners()
         .then((list) => active && setDinners(list))
         .catch((e) => {
@@ -62,7 +89,7 @@ export default function HistoryScreen() {
   const latest = dinners?.[0];
   const unratedTonight =
     latest && latest.stars === null && whenText(latest.cookedAt) === 'Today' ? latest : null;
-  const meals = (dinners ?? []).filter((m) => m !== unratedTonight && FILTERS[filter](m.stars));
+  const meals = (dinners ?? []).filter((m) => m !== unratedTonight && FILTERS[filter](m));
 
   return (
     <Screen header={<ScreenHeader title="Past dinners" onBack={() => router.dismissTo('/')} />}>
@@ -98,7 +125,11 @@ export default function HistoryScreen() {
         {dinners === null ? <ActivityIndicator color={theme.accent} /> : null}
         {dinners !== null && meals.length === 0 ? (
           <ThemedText type="small" color="ink2">
-            {dinners.length === 0 ? 'No dinners yet. Rate one after you cook it.' : 'Nothing here yet.'}
+            {dinners.length === 0
+              ? 'No dinners yet. Rate one after you cook it.'
+              : filter === 'Favourites'
+                ? 'Tap the heart on a dinner your family loved to keep it here.'
+                : 'Nothing here yet.'}
           </ThemedText>
         ) : null}
         {meals.map((meal) => (
@@ -139,6 +170,20 @@ export default function HistoryScreen() {
             </Pressable>
             <Pressable
               accessibilityRole="button"
+              accessibilityLabel={
+                meal.favorite ? `Remove ${meal.name} from favourites` : `Add ${meal.name} to favourites`
+              }
+              accessibilityState={{ selected: meal.favorite }}
+              onPress={() => toggleFavorite(meal)}
+              style={[styles.rateButton, { borderColor: theme.line3, backgroundColor: theme.surface }]}>
+              <Icon
+                name={meal.favorite ? 'heartFilled' : 'heart'}
+                color={meal.favorite ? theme.accent : theme.ink3}
+                size={20}
+              />
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
               accessibilityLabel={`Rate ${meal.name}`}
               onPress={() => rate(meal.id)}
               style={[styles.rateButton, { borderColor: theme.line3, backgroundColor: theme.surface }]}>
@@ -156,6 +201,7 @@ const styles = StyleSheet.create({
   bold: { fontWeight: 700 },
   filters: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 8,
   },
   tonight: {

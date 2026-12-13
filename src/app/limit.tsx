@@ -13,6 +13,7 @@ const PERKS = [
   'Unlimited dinner decisions',
   'Plan the whole week at once',
   'One smart shopping list',
+  'Keep your favourite dinners',
 ];
 
 // Planned prices. Payments come later via Apple in-app subscriptions.
