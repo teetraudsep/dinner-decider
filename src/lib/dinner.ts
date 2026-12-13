@@ -36,7 +36,12 @@ export type DinnerPhoto = {
  * `skip` lists dishes already shown, so "Something else" gets a new idea.
  * Throws a LimitReachedError when the user has no free dinners left.
  */
-export async function suggestDinner(ingredients: Ingredient[], skip: string[] = []): Promise<Dinner> {
+export async function suggestDinner(
+  ingredients: Ingredient[],
+  skip: string[] = [],
+  /** Cooking time for tonight only (15/30/45/60). Leave out to use the Household setting. */
+  minutes?: number,
+): Promise<Dinner> {
   const { data, error } = await supabase.functions.invoke<{ dinner: Dinner; decision?: string | null }>(
     'suggest-dinner',
     {
@@ -44,6 +49,7 @@ export async function suggestDinner(ingredients: Ingredient[], skip: string[] = 
         ingredients: ingredients.map(({ name, qty }) => ({ name, qty })),
         skip,
         decision: getDecision(),
+        minutes,
       },
     },
   );
