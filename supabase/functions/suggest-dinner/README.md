@@ -111,4 +111,4 @@ function (paste `index.ts` again):
 
 1. `supabase/migrations/20261216000000_create_meal_plans.sql`
 2. `supabase/migrations/20261218000000_meal_plans_server_access.sql`
-3. `supabase/migrations/20261219000000_meal_plans_days_swap_done.sql`
+3. `supabase/migrations/20261220000000_meal_plans_days_swap_done.sql`
