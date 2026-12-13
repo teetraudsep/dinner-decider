@@ -81,6 +81,16 @@ export async function recookDinner(cookedDinnerId: string): Promise<Dinner> {
   return data.dinner;
 }
 
+/** Spice as chilli peppers: none, one or two. "Medium" alone read like difficulty. */
+export function spiceText(spice: Dinner['spice']): string {
+  return { Mild: 'Not spicy', Medium: '🌶️', Hot: '🌶️🌶️' }[spice] ?? spice;
+}
+
+/** What a screen reader says for the spice tag. */
+export function spiceLabel(spice: Dinner['spice']): string {
+  return { Mild: 'Not spicy', Medium: 'Medium spicy', Hot: 'Very spicy' }[spice] ?? spice;
+}
+
 // The dinner the user chose to cook, shared with the Cooking and Rate screens.
 let chosen: Dinner | null = null;
 
