@@ -85,7 +85,8 @@ export default function ConfirmScreen() {
       .split(',')
       .map((s) => s.trim())
       .filter((s) => s && !seen.has(s.toLowerCase()) && seen.add(s.toLowerCase()));
-    return [...items, ...names.map((name) => ({ name, qty: '' }))];
+    // New items go to the top, right under the box, so they stay in view while typing.
+    return [...names.map((name) => ({ name, qty: '' })), ...items];
   };
 
   const add = () => {
@@ -138,61 +139,15 @@ export default function ConfirmScreen() {
           {!photos && !items.length
             ? 'Type what you have, then tap + Add.'
             : items.length
-              ? 'Tap anything you want to use for sure. Remove anything wrong.'
+              ? 'Tap ☆ on anything you want to use for sure. Tap ✕ to remove.'
               : 'We could not spot any food. Type what you have below.'}
         </ThemedText>
       )}
 
-      {items.map((item, index) => (
-        <View
-          key={`${index}-${item.name}`}
-          style={[
-            styles.row,
-            item.must
-              ? { backgroundColor: theme.chip, borderColor: theme.green, borderWidth: 2 }
-              : { backgroundColor: theme.surface, borderColor: theme.line },
-          ]}>
-          {/* Name, amount and MAYBE wrap onto a second line when long; the ✕ keeps its place. */}
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`${item.name}: ${item.must ? 'will be used for sure' : 'tap to use for sure'}`}
-            accessibilityState={{ selected: !!item.must }}
-            onPress={() => toggleMust(item.name)}
-            style={styles.text}>
-            {item.must ? (
-              <ThemedText type="caption" color="chipText" style={styles.must}>
-                ★ MUST USE
-              </ThemedText>
-            ) : null}
-            <ThemedText style={styles.name}>{item.name}</ThemedText>
-            {item.qty ? (
-              <ThemedText type="caption" color="ink3">
-                {item.qty}
-              </ThemedText>
-            ) : null}
-            {item.maybe ? (
-              <ThemedText
-                type="caption"
-                color="maybeText"
-                style={[styles.maybe, { backgroundColor: theme.maybeBg }]}>
-                MAYBE
-              </ThemedText>
-            ) : null}
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`Remove ${item.name}`}
-            onPress={() => remove(item.name)}
-            style={styles.remove}>
-            <Icon name="close" color={theme.ink3} size={16} />
-          </Pressable>
-        </View>
-      ))}
-
       <ThemedText type="caption" color="ink2" style={styles.addLabel} nativeID="add-label">
-        Add something we missed
+        {photos ? 'Add something we missed' : 'Add an ingredient'}
       </ThemedText>
-      <View style={styles.addRow}>
+      <View style={[styles.addRow, styles.addRowSpacing]}>
         <TextInput
           accessibilityLabelledBy="add-label"
           accessibilityLabel="Add something we missed"
@@ -218,6 +173,63 @@ export default function ConfirmScreen() {
           <ThemedText style={[styles.addText, { color: theme.onStrong }]}>+ Add</ThemedText>
         </Pressable>
       </View>
+
+      {items.map((item, index) => (
+        <View
+          key={`${index}-${item.name}`}
+          style={[
+            styles.row,
+            item.must
+              ? { backgroundColor: theme.chip, borderColor: theme.green, borderWidth: 2 }
+              : { backgroundColor: theme.surface, borderColor: theme.line },
+          ]}>
+          {/* ☆ on the left: tap to make sure the dinner uses it (fills in ★). */}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={item.must ? `${item.name} will be used for sure` : `Use ${item.name} for sure`}
+            accessibilityState={{ selected: !!item.must }}
+            onPress={() => toggleMust(item.name)}
+            style={styles.star}>
+            <Icon
+              name={item.must ? 'starFilled' : 'star'}
+              color={item.must ? theme.green : theme.ink3}
+              size={22}
+            />
+          </Pressable>
+          {/* Name, amount and MAYBE wrap onto a second line when long; the ✕ keeps its place. */}
+          <Pressable
+            accessible={false}
+            onPress={() => toggleMust(item.name)}
+            style={styles.text}>
+            <ThemedText style={styles.name}>{item.name}</ThemedText>
+            {item.qty ? (
+              <ThemedText type="caption" color="ink3">
+                {item.qty}
+              </ThemedText>
+            ) : null}
+            {item.maybe ? (
+              <ThemedText
+                type="caption"
+                color="maybeText"
+                style={[styles.maybe, { backgroundColor: theme.maybeBg }]}>
+                MAYBE
+              </ThemedText>
+            ) : null}
+            {item.must ? (
+              <ThemedText type="caption" color="chipText" style={styles.must}>
+                MUST USE
+              </ThemedText>
+            ) : null}
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Remove ${item.name}`}
+            onPress={() => remove(item.name)}
+            style={styles.remove}>
+            <Icon name="close" color={theme.ink3} size={16} />
+          </Pressable>
+        </View>
+      ))}
 
       {forWeek ? null : (
         <View style={styles.timeGroup}>
@@ -245,11 +257,11 @@ const styles = StyleSheet.create({
     minHeight: 52,
     borderRadius: 14,
     borderWidth: 1,
-    paddingLeft: 16,
+    paddingLeft: 4,
     paddingRight: 4,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 4,
   },
   text: {
     flex: 1,
@@ -276,6 +288,13 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     overflow: 'hidden',
   },
+  star: {
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
   remove: {
     flexShrink: 0,
     width: 44,
@@ -284,7 +303,10 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   addLabel: {
-    marginTop: 10,
+    marginTop: 2,
+  },
+  addRowSpacing: {
+    marginBottom: 10,
   },
   timeGroup: {
     marginTop: 18,
