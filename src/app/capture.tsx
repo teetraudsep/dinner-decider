@@ -2,9 +2,10 @@ import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { ActivityIndicator, Alert, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { FoodLoader } from '@/components/food-loader';
 import { Icon } from '@/components/icon';
 import { BackButton } from '@/components/screen';
 import { CameraColors as C, Colors } from '@/constants/theme';
@@ -117,7 +118,7 @@ export default function CaptureScreen() {
         )}
         {uploading ? (
           <View style={styles.overlay}>
-            <ActivityIndicator color={C.text} size="large" />
+            <FoodLoader />
             <Text style={styles.viewfinderText}>Uploading…</Text>
           </View>
         ) : null}

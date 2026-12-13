@@ -1,7 +1,8 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
+import { FoodLoader } from '@/components/food-loader';
 import { Button } from '@/components/button';
 import { DishPhoto } from '@/components/dish-photo';
 import { Icon } from '@/components/icon';
@@ -77,7 +78,7 @@ export default function SuggestionScreen() {
             </>
           ) : (
             <>
-              <ActivityIndicator color={theme.ink2} size="large" />
+              <FoodLoader />
               <ThemedText color="ink2">Picking tonight&apos;s dinner…</ThemedText>
             </>
           )}

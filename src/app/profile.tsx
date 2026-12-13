@@ -1,7 +1,8 @@
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { Alert, Pressable, StyleSheet, TextInput, View } from 'react-native';
 
+import { FoodLoader } from '@/components/food-loader';
 import { Button } from '@/components/button';
 import { Chip, Segmented } from '@/components/chip';
 import { Screen, ScreenHeader, goBack } from '@/components/screen';
@@ -134,7 +135,7 @@ export default function ProfileScreen() {
   if (!loaded) {
     return (
       <Screen header={<ScreenHeader title="Your household" />}>
-        <ActivityIndicator color={theme.accent} style={styles.loading} />
+        <FoodLoader size="small" style={styles.loading} />
       </Screen>
     );
   }

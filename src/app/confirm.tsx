@@ -1,7 +1,8 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { Pressable, StyleSheet, TextInput, View } from 'react-native';
 
+import { FoodLoader } from '@/components/food-loader';
 import { Button } from '@/components/button';
 import { Icon } from '@/components/icon';
 import { Screen, ScreenHeader } from '@/components/screen';
@@ -91,7 +92,7 @@ export default function ConfirmScreen() {
       }>
       {status === 'loading' ? (
         <View style={styles.loading} accessibilityLiveRegion="polite">
-          <ActivityIndicator color={theme.ink2} size="large" />
+          <FoodLoader />
           <ThemedText color="ink2">Looking at your photos…</ThemedText>
         </View>
       ) : status === 'error' ? (

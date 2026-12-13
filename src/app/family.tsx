@@ -1,7 +1,8 @@
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, StyleSheet, Switch, View } from 'react-native';
+import { Alert, Pressable, StyleSheet, Switch, View } from 'react-native';
 
+import { FoodLoader } from '@/components/food-loader';
 import { Button } from '@/components/button';
 import { Icon } from '@/components/icon';
 import { Screen, ScreenHeader, goBack } from '@/components/screen';
@@ -55,7 +56,7 @@ export default function FamilyScreen() {
       header={<ScreenHeader title="Your family" subtitle="Tap a person to edit. Toggle who's eating tonight." />}
       footer={<Button variant="strong" label="Done" onPress={goBack} />}>
       {members === null ? (
-        <ActivityIndicator color={theme.accent} style={styles.loading} />
+        <FoodLoader size="small" style={styles.loading} />
       ) : members.length === 0 ? (
         <ThemedText color="ink2" style={styles.empty}>
           No one added yet. Add each person so every dinner fits them.
