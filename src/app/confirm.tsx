@@ -4,17 +4,15 @@ import { Pressable, StyleSheet, TextInput, View } from 'react-native';
 
 import { FoodLoader } from '@/components/food-loader';
 import { Button } from '@/components/button';
-import { Segmented } from '@/components/chip';
 import { Icon } from '@/components/icon';
 import { Screen, ScreenHeader } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
+import { TodayPreferences, type TodayChoice } from '@/components/today-preferences';
 import { useTheme } from '@/hooks/use-theme';
 import { LimitReachedError } from '@/lib/allowance';
 import { useAuth } from '@/lib/auth';
 import { detectIngredients, type Ingredient } from '@/lib/ingredients';
 import { loadProfile } from '@/lib/profile';
-
-const TIMES = ['15 min', '30 min', '45 min', '60 min'] as const;
 
 export default function ConfirmScreen() {
   const theme = useTheme();
@@ -27,16 +25,19 @@ export default function ConfirmScreen() {
   const [status, setStatus] = useState<'loading' | 'done' | 'error'>(photos ? 'loading' : 'done');
   const [errorText, setErrorText] = useState('');
   const [attempt, setAttempt] = useState(0);
-  // How much time tonight: starts at the Household setting, can be changed for this dinner only.
+  // Today's preferences (time, cuisine, comfort vs adventurous): start at the Household
+  // settings, and can be changed for this dinner only.
   const { session } = useAuth();
   const userId = session?.user.id;
-  const [time, setTime] = useState<string>('30 min');
+  const [today, setToday] = useState<TodayChoice>({ time: '30 min', cuisines: [], mood: 1 });
 
   useEffect(() => {
     if (!userId || forWeek) return;
     loadProfile(userId)
-      .then((p) => setTime(`${p.weeknightMinutes} min`))
-      .catch(() => {}); // Keep 30 min if the profile can't be read.
+      .then((p) =>
+        setToday({ time: `${p.weeknightMinutes} min`, cuisines: p.favoriteCuisines, mood: p.adventurousness }),
+      )
+      .catch(() => {}); // Keep the defaults if the profile can't be read.
   }, [userId, forWeek]);
 
   // Ask the server (and Claude) what food is in the photos.
@@ -103,7 +104,14 @@ export default function ConfirmScreen() {
       pathname: forWeek ? '/plan-week' : '/suggestion',
       params: forWeek
         ? { ingredients: JSON.stringify(list) }
-        : { ingredients: JSON.stringify(list), minutes: String(parseInt(time, 10)) },
+        : {
+            ingredients: JSON.stringify(list),
+            today: JSON.stringify({
+              minutes: parseInt(today.time, 10),
+              cuisines: today.cuisines,
+              adventure: today.mood,
+            }),
+          },
     });
   };
   const hasDraft = draft.trim().length > 0;
@@ -231,12 +239,7 @@ export default function ConfirmScreen() {
         </View>
       ))}
 
-      {forWeek ? null : (
-        <View style={styles.timeGroup}>
-          <ThemedText type="label">How much time do you have today?</ThemedText>
-          <Segmented options={TIMES} value={time} onChange={setTime} />
-        </View>
-      )}
+      {forWeek ? null : <TodayPreferences value={today} onChange={setToday} />}
     </Screen>
   );
 }
@@ -307,10 +310,6 @@ const styles = StyleSheet.create({
   },
   addRowSpacing: {
     marginBottom: 10,
-  },
-  timeGroup: {
-    marginTop: 18,
-    gap: 8,
   },
   addRow: {
     flexDirection: 'row',

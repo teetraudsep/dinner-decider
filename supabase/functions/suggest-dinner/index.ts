@@ -674,7 +674,18 @@ Deno.serve(async (req) => {
   // "How much time tonight?" from the app replaces the usual weeknight time for this dinner only.
   const asked = Number((body as { minutes?: unknown }).minutes);
   const tonight = [15, 30, 45, 60].includes(asked) ? asked : null;
-  const profile = { ...(row ?? DEFAULT_PROFILE), ...(tonight ? { weeknight_minutes: tonight } : {}) };
+  // "Today's preferences" from the app (cuisine, comfort vs adventurous) work the same way.
+  const today = body as { cuisines?: unknown; adventure?: unknown };
+  const cuisinesToday = Array.isArray(today.cuisines)
+    ? today.cuisines.filter((c): c is string => typeof c === 'string' && c.trim() !== '').map((c) => c.trim().slice(0, 40)).slice(0, 20)
+    : null;
+  const moodToday = typeof today.adventure === 'number' && [0, 1, 2, 3, 4].includes(today.adventure) ? today.adventure : null;
+  const profile = {
+    ...(row ?? DEFAULT_PROFILE),
+    ...(tonight ? { weeknight_minutes: tonight } : {}),
+    ...(cuisinesToday ? { favorite_cuisines: cuisinesToday } : {}),
+    ...(moodToday !== null ? { adventurousness: moodToday } : {}),
+  };
 
   // Family members (also only their own). Allergies of EVERY member count, even
   // someone not eating tonight: leftovers get shared, so it is the safer rule.
@@ -800,6 +811,28 @@ Deno.serve(async (req) => {
     avoid ? `## Words to avoid (allergies)\n${avoid}` : '',
   ].filter(Boolean);
   if (extra.length) messages.push({ role: 'user', content: extra.join('\n\n') });
+
+  // Premium: three different ideas at once to pick from (still one dinner for the limits).
+  if (await isPremium(supabase, userId)) {
+    const results = await Promise.all(
+      THREE_IDEAS.map((idea) => safeDinner([...messages, { role: 'user', content: idea }], rules)),
+    );
+    const names = new Set<string>();
+    const dinners = results.filter((d): d is SafeDinner => {
+      if (typeof d !== 'object') return false;
+      const key = normalize(d.name).trim();
+      if (names.has(key)) return false;
+      names.add(key);
+      return true;
+    });
+    if (dinners.length === 0) {
+      return results.includes('unsafe')
+        ? failed(422, { error: "We couldn't find a dinner that is safe for your allergies this time. Please try again." })
+        : failed(502, { error: 'Could not pick a dinner right now. Please try again.' });
+    }
+    return reply(200, { dinner: dinners[0], dinners, decision: use.decision });
+  }
+
   const result = await safeDinner(messages, rules);
   if (result === 'failed') return failed(502, { error: 'Could not pick a dinner right now. Please try again.' });
   if (result === 'unsafe') {
@@ -809,6 +842,24 @@ Deno.serve(async (req) => {
 });
 
 type SafeDinner = Omit<Dinner, 'photoSearch'> & { photo: DinnerPhoto | null };
+
+/** Premium gets three ideas, asked for at the same time, each from a different angle. */
+const THREE_IDEAS = [
+  'We will show three dinner ideas side by side. This is idea 1 of 3: the most obvious, crowd-pleasing dinner for us tonight.',
+  'We will show three dinner ideas side by side. This is idea 2 of 3: a dinner with a different main ingredient and a different style from the most obvious choice.',
+  'We will show three dinner ideas side by side. This is idea 3 of 3: a lighter, more vegetable-forward dinner, different from the most obvious choice.',
+];
+
+/** Premium or not, read with the user's own login. If it can't be read, treat as free. */
+async function isPremium(supabase: SupabaseClient, userId: string): Promise<boolean> {
+  const { data, error } = await supabase
+    .from('entitlements')
+    .select('is_premium')
+    .eq('user_id', userId)
+    .maybeSingle<{ is_premium: boolean }>();
+  if (error) console.error('Could not check Premium', error);
+  return !!data?.is_premium;
+}
 
 /**
  * Ask Claude for one dinner and check every word of it against the allergies
