@@ -23,13 +23,19 @@ export type Dinner = {
   photo?: DinnerPhoto | null;
 };
 
-/** A food photo from Pexels, with the credit Pexels asks us to show. */
+/** A stock food photo (Unsplash or Pexels), with the credit the site asks us to show. */
 export type DinnerPhoto = {
   url: string;
   alt: string;
   photographer: string;
+  /** The photographer's profile on the site. */
   photographerUrl: string;
-  pexelsUrl: string;
+  /** The site's page to link to. Missing on dinners saved before Unsplash. */
+  sourceUrl?: string;
+  /** Missing on dinners saved before Unsplash: those photos are from Pexels. */
+  source?: 'Unsplash' | 'Pexels';
+  /** Old Pexels dinners only (saved in plans and history before Unsplash). */
+  pexelsUrl?: string;
 };
 
 /**

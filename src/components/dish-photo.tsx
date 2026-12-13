@@ -14,9 +14,11 @@ type Props = {
 };
 
 /**
- * A food photo of the dinner (from Pexels, found by the server), with the
- * photographer credit Pexels asks for. With no photo, or if it fails to load,
- * it shows the dish name on a plain coloured card instead.
+ * A food photo of the dinner (from Unsplash or Pexels, found by the server), with
+ * the credit those sites ask for: "Photo by <photographer> on <site>", where the
+ * name opens the photographer's profile and the site name opens the site.
+ * With no photo, or if it fails to load, it shows the dish name on a plain
+ * coloured card instead.
  */
 export function DishPhoto({ dinner, height, style }: Props) {
   const theme = useTheme();
@@ -33,6 +35,10 @@ export function DishPhoto({ dinner, height, style }: Props) {
     );
   }
 
+  // Dinners saved before the switch to Unsplash have only Pexels fields.
+  const site = photo.source ?? 'Pexels';
+  const siteUrl = photo.sourceUrl ?? photo.pexelsUrl ?? 'https://www.pexels.com';
+
   return (
     <View style={[styles.wrap, style]}>
       <Image
@@ -43,12 +49,26 @@ export function DishPhoto({ dinner, height, style }: Props) {
         accessibilityLabel={`Photo of ${dinner.shortName}`}
         onError={() => setFailed(true)}
       />
-      <ThemedText
-        type="caption"
-        color="ink2"
-        accessibilityRole="link"
-        onPress={() => WebBrowser.openBrowserAsync(photo.pexelsUrl)}>
-        Photo: {photo.photographer} on Pexels · similar dish
+      <ThemedText type="caption" color="ink2">
+        Photo by{' '}
+        <ThemedText
+          type="caption"
+          color="ink2"
+          style={styles.link}
+          accessibilityRole="link"
+          onPress={() => open(photo.photographerUrl)}>
+          {photo.photographer}
+        </ThemedText>{' '}
+        on{' '}
+        <ThemedText
+          type="caption"
+          color="ink2"
+          style={styles.link}
+          accessibilityRole="link"
+          onPress={() => open(siteUrl)}>
+          {site}
+        </ThemedText>
+        {' · similar dish'}
       </ThemedText>
     </View>
   );
@@ -64,4 +84,9 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   center: { textAlign: 'center' },
+  link: { textDecorationLine: 'underline' },
 });
+
+function open(url: string) {
+  if (url.startsWith('https://')) WebBrowser.openBrowserAsync(url);
+}
