@@ -9,7 +9,7 @@ import { Screen, ScreenHeader } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
 import { useTheme } from '@/hooks/use-theme';
 import { clearDecision, LimitReachedError } from '@/lib/allowance';
-import { setChosenDinner, suggestDinner, type Dinner } from '@/lib/dinner';
+import { setChosenDinner, spiceText, suggestDinner, type Dinner } from '@/lib/dinner';
 import type { Ingredient } from '@/lib/ingredients';
 
 export default function SuggestionScreen() {
@@ -124,7 +124,7 @@ export default function SuggestionScreen() {
           </View>
           <View style={pill}>
             <ThemedText type="small" style={styles.pillText}>
-              {dinner.spice}
+              {spiceText(dinner.spice)}
             </ThemedText>
           </View>
         </View>

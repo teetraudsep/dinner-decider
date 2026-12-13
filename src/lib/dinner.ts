@@ -81,6 +81,11 @@ export async function recookDinner(cookedDinnerId: string): Promise<Dinner> {
   return data.dinner;
 }
 
+/** "Medium" alone is unclear, so say it is about spice. */
+export function spiceText(spice: Dinner['spice']): string {
+  return { Mild: 'Not spicy', Medium: 'Medium spicy', Hot: 'Very spicy' }[spice] ?? spice;
+}
+
 // The dinner the user chose to cook, shared with the Cooking and Rate screens.
 let chosen: Dinner | null = null;
 
