@@ -1,7 +1,8 @@
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, StyleSheet, View } from 'react-native';
+import { Alert, Pressable, StyleSheet, View } from 'react-native';
 
+import { FoodLoader } from '@/components/food-loader';
 import { Chip } from '@/components/chip';
 import { Icon } from '@/components/icon';
 import { Screen, ScreenHeader } from '@/components/screen';
@@ -122,7 +123,7 @@ export default function HistoryScreen() {
         <ThemedText type="overline" color="ink2">
           RECENT
         </ThemedText>
-        {dinners === null ? <ActivityIndicator color={theme.accent} /> : null}
+        {dinners === null ? <FoodLoader size="small" /> : null}
         {dinners !== null && meals.length === 0 ? (
           <ThemedText type="small" color="ink2">
             {dinners.length === 0

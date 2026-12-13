@@ -1,18 +1,17 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
+import { FoodLoader } from '@/components/food-loader';
 import { Button } from '@/components/button';
 import { Screen, ScreenHeader } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
-import { useTheme } from '@/hooks/use-theme';
 import { LimitReachedError } from '@/lib/allowance';
 import type { Ingredient } from '@/lib/ingredients';
 import { getWantedDays, planWeek } from '@/lib/plan';
 
 /** Waits while the server plans the week, then goes back to the Weekly planner. */
 export default function PlanWeekScreen() {
-  const theme = useTheme();
   const params = useLocalSearchParams<{ ingredients?: string }>();
   const ingredients = useMemo<Ingredient[]>(() => {
     try {
@@ -66,7 +65,7 @@ export default function PlanWeekScreen() {
           </>
         ) : (
           <>
-            <ActivityIndicator color={theme.ink2} size="large" />
+            <FoodLoader />
             <ThemedText color="ink2" style={styles.center}>
               {`Planning ${getWantedDays()} dinners…\nThis takes about a minute.`}
             </ThemedText>

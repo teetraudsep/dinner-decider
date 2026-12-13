@@ -1,7 +1,8 @@
 import { useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, StyleSheet, TextInput, View } from 'react-native';
+import { Alert, StyleSheet, TextInput, View } from 'react-native';
 
+import { FoodLoader } from '@/components/food-loader';
 import { Button } from '@/components/button';
 import { Screen, ScreenHeader, goBack } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
@@ -101,7 +102,7 @@ export default function FamilyMemberScreen() {
   if (!loaded) {
     return (
       <Screen header={<ScreenHeader title={title} />}>
-        <ActivityIndicator color={theme.accent} style={styles.loading} />
+        <FoodLoader size="small" style={styles.loading} />
       </Screen>
     );
   }
