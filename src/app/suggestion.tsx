@@ -55,15 +55,18 @@ export default function SuggestionScreen() {
   // Dishes already shown, so "Something else" never repeats one.
   const [shown, setShown] = useState<string[]>([]);
   const [request, setRequest] = useState(0);
+  // Ideas left for this dinner (free and trial users), for the gentle note below.
+  const [ideasLeft, setIdeasLeft] = useState<number | null>(null);
 
   // Ask the server (and Claude) for one dinner. Runs again for "Something else".
   useEffect(() => {
     if (ingredients.length === 0) return;
     let active = true;
     suggestDinner(ingredients, shown, today)
-      .then((list) => {
+      .then(({ dinners: list, ideasLeft: left }) => {
         if (!active) return;
         setOptions(list);
+        setIdeasLeft(left);
         setPicked(null);
         setShown((names) => [...names, ...list.map((d) => d.name)]);
       })
@@ -219,9 +222,24 @@ export default function SuggestionScreen() {
           {dinner.toBuy}
         </ThemedText>
         <AllergyNote />
+        {ideasNote(ideasLeft) && (
+          <ThemedText type="small" color="ink2" accessibilityLiveRegion="polite">
+            {ideasNote(ideasLeft)}
+          </ThemedText>
+        )}
       </View>
     </Screen>
   );
+}
+
+// A dinner has 15 ideas. From the 10th idea on, say gently how many are left.
+const NOTE_FROM_LEFT = 5;
+
+function ideasNote(left: number | null): string | null {
+  if (left === null || left > NOTE_FROM_LEFT) return null;
+  if (left === 0) return 'That was the last idea for this dinner. Asking for something else starts a new dinner.';
+  if (left === 1) return 'You have 1 more idea for this dinner.';
+  return `You have ${left} more ideas for this dinner.`;
 }
 
 const styles = StyleSheet.create({

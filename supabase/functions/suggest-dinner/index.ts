@@ -15,7 +15,7 @@
 //
 // Each dinner idea counts toward the user's dinner allowance (free trial, then 1 free
 // dinner a week). The app sends the dinner it is in the middle of as "decision", so
-// "Something else" doesn't count as a new dinner (up to 6 ideas per dinner).
+// "Something else" doesn't count as a new dinner (up to 15 ideas per dinner).
 //
 // Weekly planner (Premium only): the app sends { ingredients, week: true, days } and
 // gets 3 to 7 dinners plus one combined shopping list, each checked against the
@@ -597,7 +597,10 @@ const admin = createClient(Deno.env.get('SUPABASE_URL')!, serverKey(), {
   auth: { persistSession: false, autoRefreshToken: false },
 });
 
-type Use = { ok: true; decision: string | null } | { ok: false; response: Response };
+// ideasLeft: how many more ideas this dinner has (null if the database didn't say).
+type Use =
+  | { ok: true; decision: string | null; ideasLeft: number | null }
+  | { ok: false; response: Response };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -611,12 +614,15 @@ async function useAllowance(userId: string, decision: unknown, kind: 'scan' | 's
   if (error) {
     if (error.code === 'PGRST202' || error.code === '42883') {
       console.warn('The dinner allowance SQL has not been run yet: no limit applied.');
-      return { ok: true, decision: null };
+      return { ok: true, decision: null, ideasLeft: null };
     }
     console.error('Could not check the dinner allowance', error);
     return { ok: false, response: reply(500, { error: 'Something went wrong. Please try again.' }) };
   }
-  if (data?.ok) return { ok: true, decision: data.decision_id };
+  if (data?.ok) {
+    const left = data.ideas_left;
+    return { ok: true, decision: data.decision_id, ideasLeft: typeof left === 'number' ? left : null };
+  }
   const message = data?.reason === 'daily_cap'
     ? "That's a lot of dinners for one day! Please try again tomorrow."
     : "You've used your free dinner for this week.";
@@ -845,7 +851,9 @@ Deno.serve(async (req) => {
   if (result === 'unsafe') {
     return failed(422, { error: "We couldn't find a dinner that is safe for your allergies this time. Please try again." });
   }
-  return reply(200, { dinner: result, decision: use.decision });
+  // Free and trial users see a gentle note when few ideas are left for this dinner.
+  // (Premium has no weekly limit, so a new dinner costs them nothing: no note.)
+  return reply(200, { dinner: result, decision: use.decision, ideasLeft: use.ideasLeft });
 });
 
 type SafeDinner = Omit<Dinner, 'photoSearch'> & { photo: DinnerPhoto | null };
@@ -1051,7 +1059,7 @@ async function swapPlanDay(ctx: PlanContext, planId: string, day: number): Promi
   }
   if (!Array.isArray(plan.dinners) || day >= plan.dinners.length) return reply(400, { error: 'That day is not in the plan.' });
 
-  // Counts toward the plan's own decision (up to 6 ideas), then the fair-use cap.
+  // Counts toward the plan's own decision (up to 15 ideas), then the fair-use cap.
   const use = await useAllowance(ctx.userId, plan.decision_id, 'suggestion');
   if (!use.ok) return use.response;
   const failed = async (status: number, payload: unknown) => {
