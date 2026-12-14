@@ -5,6 +5,7 @@ import { Chip, Segmented } from '@/components/chip';
 import { ThemedText } from '@/components/themed-text';
 import { ALL_CUISINES, POPULAR_CUISINES } from '@/constants/cuisines';
 import { useTheme } from '@/hooks/use-theme';
+import { FESTIVE_STYLES, festiveNow } from '@/lib/festive';
 
 export const TIMES = ['15 min', '30 min', '45 min', '60 min'] as const;
 const MOODS = ['Comfort food', 'Mostly comfort', 'A bit of both', 'Adventurous', 'Very adventurous'];
@@ -38,6 +39,9 @@ export function TodayPreferences({ value, onChange, family }: Props) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
   const { time, cuisines, mood, eating } = value;
+  // Christmas, Easter, Midsummer or New Year when one is coming up. Only a hint: never picked for you.
+  const [festive] = useState(() => festiveNow());
+  const festiveOn = festive ? cuisines.includes(festive.style) : false;
 
   const cuisineText = cuisines.length ? cuisines.slice(0, 2).join(', ') + (cuisines.length > 2 ? '…' : '') : 'Any cuisine';
   const present = family.filter((m) => eating.includes(m.id));
@@ -60,9 +64,15 @@ export function TodayPreferences({ value, onChange, family }: Props) {
     setSearch('');
   };
 
+  // Tapping the hint makes tonight a festive dinner (instead of the usual cuisines). Tap again to undo.
+  const toggleFestive = () => {
+    if (!festive) return;
+    onChange({ ...value, cuisines: festiveOn ? cuisines.filter((c) => c !== festive.style) : [festive.style] });
+  };
+
   const query = search.trim().toLowerCase();
   const shown = query
-    ? [...new Set([...cuisines, ...ALL_CUISINES])].filter((c) => c.toLowerCase().includes(query)).slice(0, MAX_MATCHES)
+    ? [...new Set([...cuisines, ...ALL_CUISINES, ...FESTIVE_STYLES.map((f) => f.style)])].filter((c) => c.toLowerCase().includes(query)).slice(0, MAX_MATCHES)
     : [...new Set([...cuisines, ...POPULAR_CUISINES])];
 
   return (
@@ -83,6 +93,16 @@ export function TodayPreferences({ value, onChange, family }: Props) {
           {open ? 'Done' : 'Change ›'}
         </ThemedText>
       </Pressable>
+
+      {festive ? (
+        <View style={styles.festive}>
+          <Chip
+            label={`${festive.emoji} ${festiveOn ? festive.hint.replace('?', '') : festive.hint}`}
+            selected={festiveOn}
+            onPress={toggleFestive}
+          />
+        </View>
+      ) : null}
 
       {open ? (
         <View style={styles.body}>
@@ -181,6 +201,10 @@ const styles = StyleSheet.create({
   },
   link: {
     fontWeight: 500,
+  },
+  festive: {
+    flexDirection: 'row',
+    paddingBottom: 12,
   },
   body: {
     gap: 18,
