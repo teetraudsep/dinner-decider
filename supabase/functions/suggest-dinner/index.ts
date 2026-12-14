@@ -872,7 +872,7 @@ type SafeDinner = Omit<Dinner, 'photoSearch'> & { photo: DinnerPhoto | null };
 /** Premium gets three ideas, asked for at the same time, each from a different angle. */
 const THREE_IDEAS = [
   'We will show three dinner ideas side by side. This is idea 1 of 3: the most obvious, crowd-pleasing dinner for us tonight.',
-  'We will show three dinner ideas side by side. This is idea 2 of 3: a dinner with a different main ingredient and a different style from the most obvious choice (still in tonight's cuisine, if one is given).',
+  'We will show three dinner ideas side by side. This is idea 2 of 3: a dinner with a different main ingredient and a different style from the most obvious choice (still in tonight\'s cuisine, if one is given).',
   'We will show three dinner ideas side by side. This is idea 3 of 3: a lighter, more vegetable-forward dinner, different from the most obvious choice.',
 ];
 
