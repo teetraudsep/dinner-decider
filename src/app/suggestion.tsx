@@ -13,6 +13,7 @@ import { useTheme } from '@/hooks/use-theme';
 import { clearDecision, LimitReachedError } from '@/lib/allowance';
 import { setChosenDinner, spiceLabel, spiceText, suggestDinner, type Dinner, type Today } from '@/lib/dinner';
 import type { Ingredient } from '@/lib/ingredients';
+import { MAX_SERVES, scaleDinner } from '@/lib/servings';
 
 export default function SuggestionScreen() {
   const theme = useTheme();
@@ -37,7 +38,19 @@ export default function SuggestionScreen() {
   // One idea, or three to pick from for Premium.
   const [options, setOptions] = useState<Dinner[] | null>(null);
   const [picked, setPicked] = useState<number | null>(null);
-  const dinner = options ? (options.length === 1 ? options[0] : picked !== null ? options[picked] : null) : null;
+  const suggested = options ? (options.length === 1 ? options[0] : picked !== null ? options[picked] : null) : null;
+  // How many people tonight: starts at what the server picked, and the user can change it.
+  // Kept with the dinner it was set for, so a new idea starts at its own number again.
+  const [servesFor, setServesFor] = useState<{ dinner: Dinner; serves: number } | null>(null);
+  // The dinner with amounts changed for that many people (the same dinner if unchanged).
+  const dinner = useMemo(
+    () =>
+      suggested && servesFor?.dinner === suggested ? scaleDinner(suggested, servesFor.serves) : suggested,
+    [suggested, servesFor],
+  );
+  const setServes = (serves: number) => {
+    if (suggested) setServesFor({ dinner: suggested, serves });
+  };
   const [errorText, setErrorText] = useState('');
   // Dishes already shown, so "Something else" never repeats one.
   const [shown, setShown] = useState<string[]>([]);
@@ -168,10 +181,32 @@ export default function SuggestionScreen() {
               {dinner.minutes} min
             </ThemedText>
           </View>
-          <View style={pill}>
-            <ThemedText type="small" style={styles.pillText}>
+          <View style={[pill, styles.servesPill]}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="One person fewer"
+              disabled={dinner.serves <= 1}
+              hitSlop={8}
+              onPress={() => setServes(Math.max(1, dinner.serves - 1))}
+              style={[styles.step, dinner.serves <= 1 && styles.stepOff]}>
+              <ThemedText style={styles.stepText}>−</ThemedText>
+            </Pressable>
+            <ThemedText
+              type="small"
+              style={styles.pillText}
+              accessibilityLiveRegion="polite"
+              accessibilityLabel={`Serves ${dinner.serves}`}>
               Serves {dinner.serves}
             </ThemedText>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="One person more"
+              disabled={dinner.serves >= MAX_SERVES}
+              hitSlop={8}
+              onPress={() => setServes(Math.min(MAX_SERVES, dinner.serves + 1))}
+              style={[styles.step, dinner.serves >= MAX_SERVES && styles.stepOff]}>
+              <ThemedText style={styles.stepText}>+</ThemedText>
+            </Pressable>
           </View>
           <View style={pill}>
             <ThemedText type="small" style={styles.pillText} accessibilityLabel={spiceLabel(dinner.spice)}>
@@ -232,5 +267,23 @@ const styles = StyleSheet.create({
   },
   pillText: {
     fontWeight: 500,
+  },
+  servesPill: {
+    paddingHorizontal: 2,
+    gap: 2,
+  },
+  step: {
+    width: 32,
+    height: 32,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stepOff: {
+    opacity: 0.3,
+  },
+  stepText: {
+    fontSize: 20,
+    lineHeight: 22,
+    fontWeight: 600,
   },
 });
