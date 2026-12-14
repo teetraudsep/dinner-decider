@@ -21,6 +21,12 @@ import { supabase } from '@/lib/supabase';
 type Mode = 'sign-in' | 'sign-up';
 
 /**
+ * Google and Facebook sign-in are built but not set up in Supabase yet.
+ * Set this to true once both providers are set up.
+ */
+const SHOW_SOCIAL = false;
+
+/**
  * Sign in with Apple, Google, Facebook, or email + password.
  * Apple shows first: Apple asks for it whenever Google/Facebook are offered.
  * After a successful sign-in the layout automatically shows Home.
@@ -138,18 +144,22 @@ export default function SignInScreen() {
           onPress={signInWithApple}
         />
       ) : null}
-      <SocialButton
-        provider="google"
-        mode={mode}
-        disabled={busy}
-        onPress={() => signInWithSocial('google')}
-      />
-      <SocialButton
-        provider="facebook"
-        mode={mode}
-        disabled={busy}
-        onPress={() => signInWithSocial('facebook')}
-      />
+      {SHOW_SOCIAL ? (
+        <>
+          <SocialButton
+            provider="google"
+            mode={mode}
+            disabled={busy}
+            onPress={() => signInWithSocial('google')}
+          />
+          <SocialButton
+            provider="facebook"
+            mode={mode}
+            disabled={busy}
+            onPress={() => signInWithSocial('facebook')}
+          />
+        </>
+      ) : null}
       <ThemedText type="caption" color="ink3" style={styles.or}>
         or use email
       </ThemedText>
