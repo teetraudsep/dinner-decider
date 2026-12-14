@@ -1,3 +1,4 @@
+import Constants, { ExecutionEnvironment } from 'expo-constants';
 import { Linking, Platform } from 'react-native';
 import Purchases, {
   PURCHASES_ERROR_CODE,
@@ -28,7 +29,19 @@ export const TERMS_URL = 'https://www.apple.com/legal/internet-services/itunes/d
 /** Set once the privacy policy is published. */
 export const PRIVACY_URL = '';
 
-export const paymentsReady = Platform.OS === 'ios' && !!apiKey;
+/**
+ * RevenueCat deliberately crashes a real (release) app that uses a test_ key, so
+ * a TestFlight or App Store build only turns payments on with the appl_ key.
+ * In Expo Go and while developing, the test_ key is fine.
+ */
+const inExpoGo = Constants.executionEnvironment === ExecutionEnvironment.StoreClient;
+const keyFitsThisBuild = !!apiKey && (__DEV__ || inExpoGo || !apiKey.startsWith('test_'));
+
+if (apiKey && !keyFitsThisBuild) {
+  console.warn('RevenueCat: a test_ key in a release build. Set the appl_ key in EAS. Payments are off.');
+}
+
+export const paymentsReady = Platform.OS === 'ios' && keyFitsThisBuild;
 
 let configuredFor: string | null = null;
 
