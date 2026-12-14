@@ -48,6 +48,8 @@ export type Today = {
   cuisines?: string[];
   /** 0 = comfort food … 4 = very adventurous. */
   adventure?: number;
+  /** Ids of the family members eating today. Missing = use their "eating tonight" switches. */
+  eating?: string[];
 };
 
 /**

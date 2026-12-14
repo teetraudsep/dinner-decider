@@ -90,6 +90,7 @@ const ADVENTURE = [
 ];
 
 type Member = {
+  id: string;
   name: string;
   age: string;
   likes: string[];
@@ -691,7 +692,7 @@ Deno.serve(async (req) => {
   // someone not eating tonight: leftovers get shared, so it is the safer rule.
   const { data: memberRows, error: membersError } = await supabase
     .from('family_members')
-    .select('name, age, likes, dislikes, allergies, eating_tonight')
+    .select('id, name, age, likes, dislikes, allergies, eating_tonight')
     .order('created_at')
     .returns<Member[]>();
   let members: Member[] = memberRows ?? [];
@@ -703,7 +704,12 @@ Deno.serve(async (req) => {
     if (!missing) return reply(500, { error: 'Could not load your household. Please try again.' });
     members = [];
   }
-  const eaters = members.filter((m) => m.eating_tonight);
+  // "Who's eating today?" from the app picks the people for this dinner only; without it,
+  // use their saved "eating tonight" switches. Allergies above still count for EVERYONE.
+  const eatingToday = (body as { eating?: unknown }).eating;
+  const pickedIds = Array.isArray(eatingToday) ? eatingToday.filter((id): id is string => typeof id === 'string') : null;
+  const picked = pickedIds ? members.filter((m) => pickedIds.includes(m.id)) : [];
+  const eaters = picked.length ? picked : members.filter((m) => m.eating_tonight);
 
   // Their recent dinners and ratings, so Claude avoids what they disliked.
   // Nice to have: if the table is missing or this fails, carry on without it.

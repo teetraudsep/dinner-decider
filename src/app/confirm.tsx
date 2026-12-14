@@ -11,6 +11,7 @@ import { TodayPreferences, type TodayChoice } from '@/components/today-preferenc
 import { useTheme } from '@/hooks/use-theme';
 import { LimitReachedError } from '@/lib/allowance';
 import { useAuth } from '@/lib/auth';
+import { listFamily } from '@/lib/family';
 import { detectIngredients, type Ingredient } from '@/lib/ingredients';
 import { loadProfile } from '@/lib/profile';
 
@@ -29,15 +30,25 @@ export default function ConfirmScreen() {
   // settings, and can be changed for this dinner only.
   const { session } = useAuth();
   const userId = session?.user.id;
-  const [today, setToday] = useState<TodayChoice>({ time: '30 min', cuisines: [], mood: 1 });
+  const [today, setToday] = useState<TodayChoice>({ time: '30 min', cuisines: [], mood: 1, eating: [] });
+  // Family members, so "Who's eating today?" can list them. Picked = their "eating tonight" switch.
+  const [family, setFamily] = useState<{ id: string; name: string }[]>([]);
 
   useEffect(() => {
     if (!userId || forWeek) return;
     loadProfile(userId)
       .then((p) =>
-        setToday({ time: `${p.weeknightMinutes} min`, cuisines: p.favoriteCuisines, mood: p.adventurousness }),
+        setToday((t) => ({ ...t, time: `${p.weeknightMinutes} min`, cuisines: p.favoriteCuisines, mood: p.adventurousness })),
       )
       .catch(() => {}); // Keep the defaults if the profile can't be read.
+    listFamily()
+      .then((members) => {
+        setFamily(members);
+        const eating = members.filter((m) => m.eatingTonight).map((m) => m.id);
+        // Nobody switched on? Start with everyone.
+        setToday((t) => ({ ...t, eating: eating.length ? eating : members.map((m) => m.id) }));
+      })
+      .catch(() => {}); // No family list: the server uses the saved switches.
   }, [userId, forWeek]);
 
   // Ask the server (and Claude) what food is in the photos.
@@ -110,6 +121,8 @@ export default function ConfirmScreen() {
               minutes: parseInt(today.time, 10),
               cuisines: today.cuisines,
               adventure: today.mood,
+              // Only when the family list loaded; otherwise the server uses the saved switches.
+              ...(family.length ? { eating: today.eating } : {}),
             }),
           },
     });
@@ -239,7 +252,7 @@ export default function ConfirmScreen() {
         </View>
       ))}
 
-      {forWeek ? null : <TodayPreferences value={today} onChange={setToday} />}
+      {forWeek ? null : <TodayPreferences value={today} onChange={setToday} family={family} />}
     </Screen>
   );
 }
