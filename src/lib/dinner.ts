@@ -50,6 +50,8 @@ export type Today = {
   adventure?: number;
   /** Ids of the family members eating today. Missing = use their "eating tonight" switches. */
   eating?: string[];
+  /** Extra people tonight, on top of the family (adult portions). */
+  guests?: number;
 };
 
 /**

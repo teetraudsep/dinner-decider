@@ -30,7 +30,7 @@ export default function ConfirmScreen() {
   // settings, and can be changed for this dinner only.
   const { session } = useAuth();
   const userId = session?.user.id;
-  const [today, setToday] = useState<TodayChoice>({ time: '30 min', cuisines: [], mood: 1, eating: [] });
+  const [today, setToday] = useState<TodayChoice>({ time: '30 min', cuisines: [], mood: 1, eating: [], guests: 0 });
   // Family members, so "Who's eating today?" can list them. Picked = their "eating tonight" switch.
   const [family, setFamily] = useState<{ id: string; name: string }[]>([]);
 
@@ -38,7 +38,9 @@ export default function ConfirmScreen() {
     if (!userId || forWeek) return;
     loadProfile(userId)
       .then((p) =>
-        setToday((t) => ({ ...t, time: `${p.weeknightMinutes} min`, cuisines: p.favoriteCuisines, mood: p.adventurousness })),
+        // Cuisine starts at "Any": the Household favourites still guide Claude gently, and a
+        // cuisine picked here is a must for tonight (so picking Mediterranean really gives Mediterranean).
+        setToday((t) => ({ ...t, time: `${p.weeknightMinutes} min`, mood: p.adventurousness })),
       )
       .catch(() => {}); // Keep the defaults if the profile can't be read.
     listFamily()
@@ -123,6 +125,7 @@ export default function ConfirmScreen() {
               adventure: today.mood,
               // Only when the family list loaded; otherwise the server uses the saved switches.
               ...(family.length ? { eating: today.eating } : {}),
+              guests: today.guests,
             }),
           },
     });

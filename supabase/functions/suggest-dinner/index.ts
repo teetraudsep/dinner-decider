@@ -64,6 +64,9 @@ type Profile = {
   adventurousness: number;
   /** Recipe measurements. Missing on databases that haven't run the units SQL yet. */
   units?: 'metric' | 'us';
+  /** Set from "Today's preferences" for this request only, never saved. */
+  cuisines_today?: string[];
+  guests?: number;
 };
 
 const DEFAULT_PROFILE: Profile = {
@@ -276,7 +279,7 @@ Rules, most important first:
 2. Always suggest a dinner. Build it mainly from what they have. If the kitchen alone is not enough for a proper dinner, add what is missing to the shopping list (ideally three items or fewer, cheap and easy to find) and list those in "toBuy" and in "ingredients" too. Assume basic staples: salt, pepper, cooking oil, water (unless an allergy rules them out).
 3. Fit the evening: total time within their weeknight cooking time; one pan or tray when possible.
 4. Normal portions for the people eating tonight, no more: "serves" is exactly "People eating". Per adult, about 150 g (5 oz) raw meat or fish, 75 g (½ cup) dry rice, 100 g (3½ oz) dry pasta, 200 g potatoes and 150 to 200 g vegetables; a child under 10 eats about half. Use only what this dinner needs, never a whole pack just because it is in the kitchen.
-5. Respect picky eaters, what each person eating tonight likes and won't eat, spice level, favourite cuisines and how adventurous they are. Aim for one dish everyone at the table will eat. A holiday in favourite cuisines (Christmas, New Year, Easter, Midsummer) means a festive dinner with that holiday's traditional dishes and flavours (for example Christmas: roast pork, sauerkraut, oven potatoes, cranberry or lingonberry; Midsummer: grilled meat or sausages, new potatoes), made as a simple, quick version that still fits rule 3 and rule 4. Then "cuisine" is that holiday, e.g. "Christmas".
+5. If "TONIGHT'S CUISINE" is given, the dinner MUST be one of those cuisines (and "cuisine" names it), even if the favourite cuisines, the kitchen or past dinners point elsewhere: only allergies come before it. Otherwise lean towards the favourite cuisines. Respect picky eaters, what each person eating tonight likes and won't eat, spice level and how adventurous they are. Aim for one dish everyone at the table will eat. A holiday as tonight's cuisine or in favourite cuisines (Christmas, New Year, Easter, Midsummer) means a festive dinner with that holiday's traditional dishes and flavours (for example Christmas: roast pork, sauerkraut, oven potatoes, cranberry or lingonberry; Midsummer: grilled meat or sausages, new potatoes), made as a simple, quick version that still fits rule 3 and rule 4. Then "cuisine" is that holiday, e.g. "Christmas".
 6. Write for a tired parent: short plain steps (4 to 7), each one sentence or two, using the measurements given under Household for every amount and temperature.
 7. Do not suggest any dish listed under "Already suggested".
 8. Learn from "Past dinners": never suggest a dish they rated badly or marked "Not again" (or anything very close to it), and take their notes to heart (for example "too spicy"). Avoid repeating anything they cooked in the last 3 days. Dishes they loved may come back now and then, or inspire something similar.`;
@@ -309,12 +312,14 @@ function userMessage(
 ): string {
   const lines = [
     '## Household',
-    `- People eating: ${eaters.length || profile.household_size}`,
+    `- People eating: ${(eaters.length || profile.household_size) + (profile.guests ?? 0)}${profile.guests ? ` (including ${profile.guests} guest${profile.guests === 1 ? '' : 's'}, adult portions)` : ''}`,
     `- ALLERGIES (never include): ${allergies.length ? allergies.join(', ') : 'none'}`,
     `- Picky eaters: ${profile.picky_eaters.trim() || 'none mentioned'}`,
     `- Weeknight cooking time: at most ${profile.weeknight_minutes} minutes`,
     `- Spice level: ${profile.spice_level}`,
-    `- Favourite cuisines: ${profile.favorite_cuisines.length ? profile.favorite_cuisines.join(', ') : 'no preference'}`,
+    ...(profile.cuisines_today?.length
+      ? [`- TONIGHT'S CUISINE (must): ${profile.cuisines_today.join(' or ')}`]
+      : [`- Favourite cuisines: ${profile.favorite_cuisines.length ? profile.favorite_cuisines.join(', ') : 'no preference'}`]),
     `- Style: ${ADVENTURE[profile.adventurousness] ?? ADVENTURE[1]}`,
     `- Measurements: ${UNITS[profile.units ?? 'metric'] ?? UNITS.metric}`,
   ];
@@ -688,10 +693,16 @@ Deno.serve(async (req) => {
     ? today.cuisines.filter((c): c is string => typeof c === 'string' && c.trim() !== '').map((c) => c.trim().slice(0, 40)).slice(0, 20)
     : null;
   const moodToday = typeof today.adventure === 'number' && [0, 1, 2, 3, 4].includes(today.adventure) ? today.adventure : null;
-  const profile = {
+  // Guests tonight (adult portions), on top of the family members eating.
+  const guestsAsked = Number((body as { guests?: unknown }).guests);
+  const guests = Number.isInteger(guestsAsked) && guestsAsked > 0 ? Math.min(guestsAsked, 10) : 0;
+  // A cuisine picked for today is a MUST (rule 5); "Any" (an empty list) keeps the
+  // Household favourites as a gentle preference.
+  const profile: Profile = {
     ...(row ?? DEFAULT_PROFILE),
     ...(tonight ? { weeknight_minutes: tonight } : {}),
-    ...(cuisinesToday ? { favorite_cuisines: cuisinesToday } : {}),
+    ...(cuisinesToday?.length ? { cuisines_today: cuisinesToday } : {}),
+    ...(guests ? { guests } : {}),
     ...(moodToday !== null ? { adventurousness: moodToday } : {}),
   };
 
@@ -861,7 +872,7 @@ type SafeDinner = Omit<Dinner, 'photoSearch'> & { photo: DinnerPhoto | null };
 /** Premium gets three ideas, asked for at the same time, each from a different angle. */
 const THREE_IDEAS = [
   'We will show three dinner ideas side by side. This is idea 1 of 3: the most obvious, crowd-pleasing dinner for us tonight.',
-  'We will show three dinner ideas side by side. This is idea 2 of 3: a dinner with a different main ingredient and a different style from the most obvious choice.',
+  'We will show three dinner ideas side by side. This is idea 2 of 3: a dinner with a different main ingredient and a different style from the most obvious choice (still in tonight's cuisine, if one is given).',
   'We will show three dinner ideas side by side. This is idea 3 of 3: a lighter, more vegetable-forward dinner, different from the most obvious choice.',
 ];
 
