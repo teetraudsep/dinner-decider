@@ -1,3 +1,4 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
@@ -8,6 +9,9 @@ import { ThemedText } from '@/components/themed-text';
 import { ScreenPadding } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { allowanceLine, getAllowance, type Allowance } from '@/lib/allowance';
+import { listFamily } from '@/lib/family';
+
+const FAMILY_NUDGE_KEY = 'family-nudge-dismissed';
 
 /** "Thursday evening" */
 function greeting(now = new Date()) {
@@ -20,12 +24,25 @@ function greeting(now = new Date()) {
 export default function HomeScreen() {
   const theme = useTheme();
   const [allowance, setAllowance] = useState<Allowance | null>(null);
+  const [showFamilyNudge, setShowFamilyNudge] = useState(false);
+
+  const dismissFamilyNudge = () => {
+    setShowFamilyNudge(false);
+    AsyncStorage.setItem(FAMILY_NUDGE_KEY, '1').catch(() => {});
+  };
 
   // Refresh the trial / free-dinner line every time Home comes back on screen.
   useFocusEffect(
     useCallback(() => {
       let active = true;
       getAllowance().then((a) => active && setAllowance(a));
+      // Nudge new users to add their family (allergies!) until they add someone or tap ✕.
+      Promise.all([
+        AsyncStorage.getItem(FAMILY_NUDGE_KEY).catch(() => null),
+        listFamily().catch(() => null),
+      ]).then(([dismissed, family]) => {
+        if (active) setShowFamilyNudge(!dismissed && family !== null && family.length === 0);
+      });
       return () => {
         active = false;
       };
@@ -53,6 +70,34 @@ export default function HomeScreen() {
           <Icon name="person" color={theme.ink} size={22} />
         </Pressable>
       </View>
+
+      {showFamilyNudge ? (
+        <View style={[styles.nudge, { backgroundColor: theme.chip }]}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Set up your family. Add allergies and who's eating."
+            onPress={() => router.push('/family')}
+            style={styles.nudgeMain}>
+            <Icon name="person" color={theme.chipText} size={22} />
+            <View style={styles.nudgeText}>
+              <ThemedText color="chipText" style={styles.nudgeTitle}>
+                Set up your family
+              </ThemedText>
+              <ThemedText type="small" color="chipText">
+                Add allergies and tastes so every dinner fits everyone.
+              </ThemedText>
+            </View>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Not now"
+            hitSlop={12}
+            onPress={dismissFamilyNudge}
+            style={styles.nudgeClose}>
+            <Icon name="close" color={theme.chipText} size={18} />
+          </Pressable>
+        </View>
+      ) : null}
 
       <View style={styles.center}>
         <Pressable
@@ -125,6 +170,30 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  nudge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: 18,
+    marginTop: 16,
+    paddingLeft: 16,
+  },
+  nudgeMain: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingVertical: 14,
+  },
+  nudgeText: {
+    flex: 1,
+    gap: 2,
+  },
+  nudgeTitle: {
+    fontWeight: '700',
+  },
+  nudgeClose: {
+    padding: 16,
   },
   center: {
     flex: 1,
