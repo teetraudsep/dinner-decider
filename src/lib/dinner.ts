@@ -60,16 +60,18 @@ export type Today = {
  * Claude is called there, on the server, which also enforces allergies.
  * `skip` lists dishes already shown, so "Something else" gets new ideas.
  * Throws a LimitReachedError when the user has no free dinners left.
+ * `ideasLeft` is how many more ideas this dinner has (free and trial users only).
  */
 export async function suggestDinner(
   ingredients: Ingredient[],
   skip: string[] = [],
   today: Today = {},
-): Promise<Dinner[]> {
+): Promise<{ dinners: Dinner[]; ideasLeft: number | null }> {
   const { data, error } = await supabase.functions.invoke<{
     dinner: Dinner;
     dinners?: Dinner[];
     decision?: string | null;
+    ideasLeft?: number | null;
   }>('suggest-dinner', {
     body: {
       ingredients: ingredients.map(toServer),
@@ -83,7 +85,10 @@ export async function suggestDinner(
   if (error) throw await functionError(error, fallback);
   if (!data?.dinner) throw new Error(fallback);
   setDecision(data.decision);
-  return data.dinners?.length ? data.dinners : [data.dinner];
+  return {
+    dinners: data.dinners?.length ? data.dinners : [data.dinner],
+    ideasLeft: typeof data.ideasLeft === 'number' ? data.ideasLeft : null,
+  };
 }
 
 const RECOOK_TIMEOUT_MS = 20_000;
