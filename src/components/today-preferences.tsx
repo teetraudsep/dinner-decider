@@ -17,26 +17,43 @@ export type TodayChoice = {
   cuisines: string[];
   /** 0 = comfort food … 4 = very adventurous */
   mood: number;
+  /** Ids of the family members eating today. Starts from their "eating tonight" switch. */
+  eating: string[];
 };
 
 type Props = {
   value: TodayChoice;
   onChange: (value: TodayChoice) => void;
+  /** Everyone in the family. Empty = no family added yet, so no "Who's eating" question. */
+  family: { id: string; name: string }[];
 };
 
 /**
- * "Today's preferences" on the Confirm screen: time, cuisine and comfort vs
- * adventurous for tonight's dinner only. Starts from the Household settings.
+ * "Today's preferences" on the Confirm screen: who's eating, time, cuisine and
+ * comfort vs adventurous for tonight's dinner only. Starts from the Household settings.
  * Folded into one summary line until tapped, to keep the screen short.
  */
-export function TodayPreferences({ value, onChange }: Props) {
+export function TodayPreferences({ value, onChange, family }: Props) {
   const theme = useTheme();
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
-  const { time, cuisines, mood } = value;
+  const { time, cuisines, mood, eating } = value;
 
   const cuisineText = cuisines.length ? cuisines.slice(0, 2).join(', ') + (cuisines.length > 2 ? '…' : '') : 'Any cuisine';
-  const summary = `${time} · ${cuisineText} · ${MOODS[mood] ?? MOODS[1]}`;
+  const present = family.filter((m) => eating.includes(m.id));
+  const peopleText = present.length === family.length ? 'Everyone' : present.map((m) => m.name).join(', ');
+  const summary = [family.length ? peopleText : null, time, cuisineText, MOODS[mood] ?? MOODS[1]]
+    .filter(Boolean)
+    .join(' · ');
+
+  // Tap a name to say they're (not) eating today. At least one person stays picked.
+  const togglePerson = (id: string) => {
+    if (eating.includes(id)) {
+      if (present.length > 1) onChange({ ...value, eating: eating.filter((x) => x !== id) });
+    } else {
+      onChange({ ...value, eating: [...eating, id] });
+    }
+  };
 
   const toggleCuisine = (c: string) => {
     onChange({ ...value, cuisines: cuisines.includes(c) ? cuisines.filter((x) => x !== c) : [...cuisines, c] });
@@ -69,6 +86,17 @@ export function TodayPreferences({ value, onChange }: Props) {
 
       {open ? (
         <View style={styles.body}>
+          {family.length ? (
+            <View style={styles.group}>
+              <ThemedText type="label">Who&apos;s eating today?</ThemedText>
+              <View style={styles.chips}>
+                {family.map((m) => (
+                  <Chip key={m.id} label={m.name} selected={eating.includes(m.id)} onPress={() => togglePerson(m.id)} />
+                ))}
+              </View>
+            </View>
+          ) : null}
+
           <View style={styles.group}>
             <ThemedText type="label">How much time do you have today?</ThemedText>
             <Segmented options={TIMES} value={time} onChange={(t) => onChange({ ...value, time: t })} />
