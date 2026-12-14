@@ -24,10 +24,7 @@ const apiKey = process.env.EXPO_PUBLIC_REVENUECAT_IOS_KEY;
 /** The RevenueCat offering with the monthly and yearly packages. */
 const OFFERING = 'default';
 
-/** Apple's standard licence agreement, which Apple requires us to link to. */
-export const TERMS_URL = 'https://www.apple.com/legal/internet-services/itunes/dev/stdeula/';
-/** Set once the privacy policy is published. */
-export const PRIVACY_URL = '';
+export { PRIVACY_URL, TERMS_URL } from '@/constants/links';
 
 /**
  * RevenueCat deliberately crashes a real (release) app that uses a test_ key, so
