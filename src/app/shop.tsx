@@ -99,9 +99,7 @@ export default function ShopScreen() {
             <Button label="Unlock with Premium" onPress={() => router.push('/limit')} />
           </View>
         }>
-        <View style={styles.hero}>
-          <Icon name="cart" color={theme.ink3} size={64} />
-        </View>
+        <ShopPreview />
       </Screen>
     );
   }
@@ -130,7 +128,89 @@ export default function ShopScreen() {
   );
 }
 
+// A made-up example of what grocery store mode gives, for the locked preview.
+const EXAMPLE = {
+  name: 'Creamy tomato chicken with rice',
+  minutes: 30,
+  serves: 4,
+  items: [
+    'Cherry tomatoes (250 g)',
+    'Spinach (1 bag)',
+    'Garlic (1 bulb)',
+    'Chicken breasts (600 g)',
+    'Basmati rice (1 small bag)',
+    'Tinned chopped tomatoes (1 tin)',
+  ],
+  /** Already ticked, to show how the list works. */
+  inBasket: 2,
+};
+
+/** Free and trial users: a faded example of a decided dinner and its shopping list. */
+function ShopPreview() {
+  const theme = useTheme();
+  const box = { backgroundColor: theme.surface, borderColor: theme.line };
+  return (
+    <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.preview}>
+      <ThemedText type="overline" color="ink2">
+        EXAMPLE
+      </ThemedText>
+      <ThemedText type="headline">{EXAMPLE.name}</ThemedText>
+      <ThemedText type="small" color="ink2">
+        {EXAMPLE.minutes} min · Serves {EXAMPLE.serves} · Not spicy
+      </ThemedText>
+      <ThemedText type="overline" color="ink2" style={styles.listTitle}>
+        SHOPPING LIST
+      </ThemedText>
+      {EXAMPLE.items.map((item, i) => {
+        const done = i < EXAMPLE.inBasket;
+        return (
+          <View key={item} style={[styles.item, box]}>
+            <View
+              style={[
+                styles.tick,
+                { borderColor: done ? theme.green : theme.line2 },
+                done && { backgroundColor: theme.green },
+              ]}>
+              {done ? <Icon name="check" color={theme.surface} size={14} /> : null}
+            </View>
+            <ThemedText color={done ? 'ink3' : 'ink'} style={done && styles.bought}>
+              {item}
+            </ThemedText>
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  preview: {
+    gap: 8,
+    opacity: 0.55,
+  },
+  listTitle: {
+    marginTop: 10,
+  },
+  item: {
+    minHeight: 48,
+    borderRadius: 14,
+    borderWidth: 1,
+    paddingHorizontal: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+  },
+  tick: {
+    width: 24,
+    height: 24,
+    borderRadius: 7,
+    borderWidth: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  bought: {
+    textDecorationLine: 'line-through',
+  },
   waiting: {
     flex: 1,
     minHeight: 300,
