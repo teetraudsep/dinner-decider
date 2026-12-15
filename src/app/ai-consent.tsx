@@ -32,7 +32,9 @@ export default function AiConsentScreen() {
     setSaving(true);
     try {
       await giveAiConsent(session.user.id);
-      router.replace({ pathname: '/capture', params: planFor ? { for: planFor } : {} });
+      // From grocery store mode: back to that screen (no photos there).
+      if (planFor === 'shop') router.replace('/shop');
+      else router.replace({ pathname: '/capture', params: planFor ? { for: planFor } : {} });
     } catch {
       Alert.alert('Something went wrong', 'Please try again.');
       setSaving(false);

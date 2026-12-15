@@ -20,6 +20,7 @@ const ICONS = {
   again: { ios: 'arrow.counterclockwise', android: 'replay', web: 'replay' },
   info: { ios: 'info.circle', android: 'info', web: 'info' },
   heart: { ios: 'heart', android: 'favorite_border', web: 'favorite_border' },
+  cart: { ios: 'cart', android: 'shopping_cart', web: 'shopping_cart' },
   heartFilled: { ios: 'heart.fill', android: 'favorite', web: 'favorite' },
 } as const;
 

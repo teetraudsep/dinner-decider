@@ -15,6 +15,8 @@ export type Dinner = {
   cuisine?: string;
   why: string;
   toBuy: string;
+  /** What to buy, one item per entry with its amount. Missing on older dinners. */
+  buy?: string[];
   uses: string;
   steps: string[];
   /** Every ingredient in the dish (the server checked these against allergies). */
@@ -52,6 +54,8 @@ export type Today = {
   eating?: string[];
   /** Extra people tonight, on top of the family (adult portions). */
   guests?: number;
+  /** Grocery store mode (Premium): nothing at home, everything goes on the shopping list. */
+  shop?: boolean;
 };
 
 /**
@@ -61,6 +65,7 @@ export type Today = {
  * `skip` lists dishes already shown, so "Something else" gets new ideas.
  * Throws a LimitReachedError when the user has no free dinners left.
  * `ideasLeft` is how many more ideas this dinner has (free and trial users only).
+ * With `today.shop` (grocery store mode, Premium) no ingredients are needed.
  */
 export async function suggestDinner(
   ingredients: Ingredient[],

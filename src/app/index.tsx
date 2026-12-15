@@ -125,6 +125,17 @@ export default function HomeScreen() {
         </ThemedText>
         <Pressable
           accessibilityRole="button"
+          accessibilityLabel={isPremium ? "I'm in a grocery store" : "I'm in a grocery store, Premium"}
+          onPress={() => router.push('/shop')}
+          style={[styles.row, { backgroundColor: theme.surface, borderColor: theme.line2 }]}>
+          <View style={styles.rowLeft}>
+            <Icon name="cart" color={theme.ink} size={20} />
+            <ThemedText style={styles.rowLabel}>I&apos;m in a grocery store</ThemedText>
+          </View>
+          {isPremium ? null : <Icon name="lock" color={theme.ink3} size={16} />}
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
           accessibilityLabel="Past dinners"
           onPress={() => router.push('/history')}
           style={[styles.row, { backgroundColor: theme.surface, borderColor: theme.line2 }]}>
