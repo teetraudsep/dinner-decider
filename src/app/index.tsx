@@ -1,12 +1,12 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Icon } from '@/components/icon';
 import { ThemedText } from '@/components/themed-text';
-import { ScreenPadding } from '@/constants/theme';
+import { CenteredColumn, ScreenPadding } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { allowanceLine, getAllowance, type Allowance } from '@/lib/allowance';
 import { listFamily } from '@/lib/family';
@@ -23,6 +23,8 @@ function greeting(now = new Date()) {
 
 export default function HomeScreen() {
   const theme = useTheme();
+  // Bigger main button on iPad, where there is lots of room.
+  const wide = useWindowDimensions().width >= 700;
   const [allowance, setAllowance] = useState<Allowance | null>(null);
   const [showFamilyNudge, setShowFamilyNudge] = useState(false);
 
@@ -55,107 +57,110 @@ export default function HomeScreen() {
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: theme.bg }]}>
-      <View style={styles.topBar}>
-        <View style={styles.topText}>
-          <ThemedText type="small" color="ink3">
-            {greeting()}
-          </ThemedText>
-          <ThemedText type="brand">Dinner Decider</ThemedText>
-        </View>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Profile and settings"
-          onPress={() => router.push('/profile')}
-          style={[styles.profile, { backgroundColor: theme.surface, borderColor: theme.line2 }]}>
-          <Icon name="person" color={theme.ink} size={22} />
-        </Pressable>
-      </View>
-
-      {showFamilyNudge ? (
-        <View style={[styles.nudge, { backgroundColor: theme.chip }]}>
+      <ScrollView contentContainerStyle={styles.column}>
+        <View style={styles.topBar}>
+          <View style={styles.topText}>
+            <ThemedText type="small" color="ink3">
+              {greeting()}
+            </ThemedText>
+            <ThemedText type="brand">Dinner Decider</ThemedText>
+          </View>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Set up your family. Add allergies and who's eating."
-            onPress={() => router.push('/family')}
-            style={styles.nudgeMain}>
-            <Icon name="person" color={theme.chipText} size={22} />
-            <View style={styles.nudgeText}>
-              <ThemedText color="chipText" style={styles.nudgeTitle}>
-                Set up your family
-              </ThemedText>
-              <ThemedText type="small" color="chipText">
-                Add allergies and tastes so every dinner fits everyone.
-              </ThemedText>
+            accessibilityLabel="Profile and settings"
+            onPress={() => router.push('/profile')}
+            style={[styles.profile, { backgroundColor: theme.surface, borderColor: theme.line2 }]}>
+            <Icon name="person" color={theme.ink} size={22} />
+          </Pressable>
+        </View>
+
+        {showFamilyNudge ? (
+          <View style={[styles.nudge, { backgroundColor: theme.chip }]}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Set up your family. Add allergies and who's eating."
+              onPress={() => router.push('/family')}
+              style={styles.nudgeMain}>
+              <Icon name="person" color={theme.chipText} size={22} />
+              <View style={styles.nudgeText}>
+                <ThemedText color="chipText" style={styles.nudgeTitle}>
+                  Set up your family
+                </ThemedText>
+                <ThemedText type="small" color="chipText">
+                  Add allergies and tastes so every dinner fits everyone.
+                </ThemedText>
+              </View>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Not now"
+              hitSlop={12}
+              onPress={dismissFamilyNudge}
+              style={styles.nudgeClose}>
+              <Icon name="close" color={theme.chipText} size={18} />
+            </Pressable>
+          </View>
+        ) : null}
+
+        <View style={styles.center}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="What's for dinner? Take photos of your fridge"
+            onPress={() => router.push(canDecide ? '/capture' : '/limit')}
+            style={({ pressed }) => [
+              styles.bigCircle,
+              wide && styles.bigCircleWide,
+              { backgroundColor: theme.accent },
+              pressed && styles.pressed,
+            ]}>
+            <Icon name="camera" color={theme.onAccent} size={44} />
+            <ThemedText type="headline" color="onAccent" style={[styles.circleText, wide && styles.circleTextWide]}>
+              {"What's for\ndinner?"}
+            </ThemedText>
+          </Pressable>
+          <ThemedText color="ink2" style={styles.tagline}>
+            Snap your fridge. We&apos;ll decide.
+          </ThemedText>
+        </View>
+
+        <View style={styles.bottom}>
+          <ThemedText type="small" color="ink2" style={styles.textCenter}>
+            {allowanceLine(allowance)}
+          </ThemedText>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={isPremium ? "I'm in a grocery store" : "I'm in a grocery store, Premium"}
+            onPress={() => router.push('/shop')}
+            style={[styles.row, { backgroundColor: theme.surface, borderColor: theme.line2 }]}>
+            <View style={styles.rowLeft}>
+              <Icon name="cart" color={theme.ink} size={20} />
+              <ThemedText style={styles.rowLabel}>I&apos;m in a grocery store</ThemedText>
+            </View>
+            {isPremium ? null : <Icon name="lock" color={theme.ink3} size={16} />}
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Past dinners"
+            onPress={() => router.push('/history')}
+            style={[styles.row, { backgroundColor: theme.surface, borderColor: theme.line2 }]}>
+            <View style={styles.rowLeft}>
+              <Icon name="clock" color={theme.ink} size={20} />
+              <ThemedText style={styles.rowLabel}>Past dinners</ThemedText>
             </View>
           </Pressable>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Not now"
-            hitSlop={12}
-            onPress={dismissFamilyNudge}
-            style={styles.nudgeClose}>
-            <Icon name="close" color={theme.chipText} size={18} />
+            accessibilityLabel={isPremium ? 'Weekly planner' : 'Weekly planner, Premium'}
+            onPress={() => router.push('/planner')}
+            style={[styles.row, { backgroundColor: theme.surface, borderColor: theme.line2 }]}>
+            <View style={styles.rowLeft}>
+              <Icon name="calendar" color={theme.ink} size={20} />
+              <ThemedText style={styles.rowLabel}>Weekly planner</ThemedText>
+            </View>
+            {isPremium ? null : <Icon name="lock" color={theme.ink3} size={16} />}
           </Pressable>
         </View>
-      ) : null}
-
-      <View style={styles.center}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="What's for dinner? Take photos of your fridge"
-          onPress={() => router.push(canDecide ? '/capture' : '/limit')}
-          style={({ pressed }) => [
-            styles.bigCircle,
-            { backgroundColor: theme.accent },
-            pressed && styles.pressed,
-          ]}>
-          <Icon name="camera" color={theme.onAccent} size={44} />
-          <ThemedText type="headline" color="onAccent" style={styles.circleText}>
-            {"What's for\ndinner?"}
-          </ThemedText>
-        </Pressable>
-        <ThemedText color="ink2" style={styles.tagline}>
-          Snap your fridge. We&apos;ll decide.
-        </ThemedText>
-      </View>
-
-      <View style={styles.bottom}>
-        <ThemedText type="small" color="ink2" style={styles.textCenter}>
-          {allowanceLine(allowance)}
-        </ThemedText>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={isPremium ? "I'm in a grocery store" : "I'm in a grocery store, Premium"}
-          onPress={() => router.push('/shop')}
-          style={[styles.row, { backgroundColor: theme.surface, borderColor: theme.line2 }]}>
-          <View style={styles.rowLeft}>
-            <Icon name="cart" color={theme.ink} size={20} />
-            <ThemedText style={styles.rowLabel}>I&apos;m in a grocery store</ThemedText>
-          </View>
-          {isPremium ? null : <Icon name="lock" color={theme.ink3} size={16} />}
-        </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Past dinners"
-          onPress={() => router.push('/history')}
-          style={[styles.row, { backgroundColor: theme.surface, borderColor: theme.line2 }]}>
-          <View style={styles.rowLeft}>
-            <Icon name="clock" color={theme.ink} size={20} />
-            <ThemedText style={styles.rowLabel}>Past dinners</ThemedText>
-          </View>
-        </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={isPremium ? 'Weekly planner' : 'Weekly planner, Premium'}
-          onPress={() => router.push('/planner')}
-          style={[styles.row, { backgroundColor: theme.surface, borderColor: theme.line2 }]}>
-          <View style={styles.rowLeft}>
-            <Icon name="calendar" color={theme.ink} size={20} />
-            <ThemedText style={styles.rowLabel}>Weekly planner</ThemedText>
-          </View>
-          {isPremium ? null : <Icon name="lock" color={theme.ink3} size={16} />}
-        </Pressable>
-      </View>
+      </ScrollView>
     </SafeAreaView>
   );
 }
@@ -163,6 +168,12 @@ export default function HomeScreen() {
 const styles = StyleSheet.create({
   safe: {
     flex: 1,
+  },
+  // Centered column on iPad. Scrolls only if the window is too short
+  // (small phone, iPad in landscape or in a small window).
+  column: {
+    ...CenteredColumn,
+    flexGrow: 1,
     paddingHorizontal: ScreenPadding,
   },
   topBar: {
@@ -224,6 +235,15 @@ const styles = StyleSheet.create({
     shadowRadius: 20,
     shadowOffset: { width: 0, height: 18 },
     elevation: 10,
+  },
+  bigCircleWide: {
+    width: 340,
+    height: 340,
+    borderRadius: 170,
+  },
+  circleTextWide: {
+    fontSize: 38,
+    lineHeight: 42,
   },
   circleText: {
     fontSize: 30,
