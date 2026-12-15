@@ -24,6 +24,7 @@ const PERKS = [
   'Unlimited dinner decisions',
   'Plan the whole week at once',
   'One smart shopping list',
+  'Decide right in the grocery store',
   'Keep your favourite dinners',
 ];
 

@@ -17,6 +17,10 @@
 // dinner a week). The app sends the dinner it is in the middle of as "decision", so
 // "Something else" doesn't count as a new dinner (up to 15 ideas per dinner).
 //
+// Grocery store mode (Premium only): the app sends { shop: true } and no ingredients.
+// Claude assumes nothing at home but salt, pepper, oil and water, and puts everything
+// else on the shopping list ("buy"). Same allergy checks, same Today's preferences.
+//
 // Weekly planner (Premium only): the app sends { ingredients, week: true, days } and
 // gets 3 to 7 dinners plus one combined shopping list, each checked against the
 // allergies the same way. { swap: { plan, day } } replaces one night's dinner.
@@ -302,6 +306,16 @@ function pastLine(d: PastDinner): string {
   return `- ${parts.join('; ')}`;
 }
 
+/** Grocery store mode: the same rules, but everything comes from the shop. */
+const SHOP_SYSTEM = SYSTEM.replace(
+  'You pick ONE dinner for a busy family tonight, from the food they already have.',
+  'You pick ONE dinner for a busy family tonight. They are standing in a grocery store right now and will buy everything for it.',
+).replace(
+  /\n2\. Always suggest a dinner\.[^\n]*/,
+  `
+2. They have NOTHING at home except salt, pepper, cooking oil and water (unless an allergy rules them out). Everything else goes on the shopping list: "buy" lists every item to pick up, each with the amount to buy (e.g. "Chicken thighs (600 g)", "Lemons (2)", "Basmati rice (1 small bag)"), in the order of a typical supermarket walk (vegetables and fruit, then meat or fish, then dry goods, then chilled). "toBuy" is the same list in one short line. Keep it to about 8 items or fewer, all easy to find in an ordinary supermarket and cheap. Simple fresh ingredients are best; a ready-made shortcut (a bag of washed salad, a tin of tomatoes) is fine when it saves time. "uses" gives the amounts the recipe uses, and "ingredients" lists everything in the dish, including the salt, pepper and oil.`,
+);
+
 function userMessage(
   profile: Profile,
   allergies: string[],
@@ -309,6 +323,7 @@ function userMessage(
   pantry: { name: string; qty: string; must?: boolean }[],
   skip: string[],
   past: PastDinner[],
+  shop = false,
 ): string {
   const lines = [
     '## Household',
@@ -324,11 +339,15 @@ function userMessage(
     `- Measurements: ${UNITS[profile.units ?? 'metric'] ?? UNITS.metric}`,
   ];
   if (eaters.length) lines.push('', "## Who's eating tonight", ...eaters.map(memberLine));
-  lines.push(
-    '',
-    '## Food in our kitchen',
-    ...pantry.map((i) => `- ${i.name}${i.qty ? ` (${i.qty})` : ''}${i.must ? ' — MUST USE' : ''}`),
-  );
+  if (shop) {
+    lines.push('', "## Where we are", "We are in a grocery store now. At home we only have salt, pepper, cooking oil and water.");
+  } else {
+    lines.push(
+      '',
+      '## Food in our kitchen',
+      ...pantry.map((i) => `- ${i.name}${i.qty ? ` (${i.qty})` : ''}${i.must ? ' — MUST USE' : ''}`),
+    );
+  }
   // Ingredients the user tapped on the Confirm screen. (Any that clash with an allergy
   // were already taken out of the kitchen list, so allergies still win.)
   if (pantry.some((i) => i.must)) {
@@ -369,8 +388,8 @@ async function askClaudeJson<T>(
   }
 }
 
-function askClaude(messages: Anthropic.Beta.BetaMessageParam[]) {
-  return askClaudeJson<Dinner>(SYSTEM, OUTPUT_SCHEMA, 8000, messages);
+function askClaude(messages: Anthropic.Beta.BetaMessageParam[], system = SYSTEM) {
+  return askClaudeJson<Dinner>(system, OUTPUT_SCHEMA, 8000, messages);
 }
 
 // ---------- Weekly planner (Premium) ----------
@@ -664,7 +683,7 @@ Deno.serve(async (req) => {
   // 2. What food do they have?
   let body: {
     ingredients?: unknown; skip?: unknown; decision?: unknown; recook?: unknown;
-    week?: unknown; days?: unknown; swap?: unknown;
+    week?: unknown; days?: unknown; swap?: unknown; shop?: unknown;
   };
   try {
     body = await req.json();
@@ -795,7 +814,9 @@ Deno.serve(async (req) => {
       qty: typeof i.qty === 'string' ? i.qty.trim().slice(0, 40) : '',
       ...(i.must === true ? { must: true } : {}),
     }));
-  if (ingredients.length === 0 || ingredients.length > MAX_INGREDIENTS) {
+  // Grocery store mode needs no ingredients: everything comes from the shop.
+  const shop = body.shop === true;
+  if ((!shop && ingredients.length === 0) || ingredients.length > MAX_INGREDIENTS) {
     return reply(400, { error: `Send between 1 and ${MAX_INGREDIENTS} ingredients.` });
   }
   const skip = (Array.isArray(body.skip) ? body.skip : [])
@@ -805,7 +826,7 @@ Deno.serve(async (req) => {
 
 
   // 4. Allergy rule, part 1: Claude never even sees food that matches an allergy.
-  const pantry = ingredients.filter((i) => !findAllergen(i.name, rules));
+  const pantry = shop ? [] : ingredients.filter((i) => !findAllergen(i.name, rules));
   // If nothing on the list is safe, Claude plans a dinner from the shop instead.
 
   const userId = userData.user.id;
@@ -815,6 +836,12 @@ Deno.serve(async (req) => {
     const days = typeof body.days === 'number' ? Math.round(body.days) : 5;
     const ctx = { supabase, userId, profile, allergies, rules, eaters, past };
     return planWeek(ctx, body.decision, pantry, Math.min(MAX_DAYS, Math.max(MIN_DAYS, days)));
+  }
+
+  // Grocery store mode is Premium only (checked here, so the app can't skip it).
+  const premium = await isPremium(supabase, userId);
+  if (shop && !premium) {
+    return reply(402, { error: 'Deciding in the grocery store is part of Premium.', limit: 'premium' });
   }
 
   // 5. Does the user have a dinner left? (Checked on the server, so the app can't skip it.)
@@ -827,19 +854,20 @@ Deno.serve(async (req) => {
 
   // 6. Ask Claude, then check the answer. Try again if it slipped.
   const messages: Anthropic.Beta.BetaMessageParam[] = [
-    { role: 'user', content: userMessage(profile, allergies, eaters, pantry, skip, past) },
+    { role: 'user', content: userMessage(profile, allergies, eaters, pantry, skip, past, shop) },
   ];
+  const system = shop ? SHOP_SYSTEM : SYSTEM;
   const avoid = wordsToAvoid(rules);
   const extra = [
-    pantry.length === 0 ? 'Nothing in our kitchen is safe for us, so plan a dinner we can buy everything for.' : '',
+    pantry.length === 0 && !shop ? 'Nothing in our kitchen is safe for us, so plan a dinner we can buy everything for.' : '',
     avoid ? `## Words to avoid (allergies)\n${avoid}` : '',
   ].filter(Boolean);
   if (extra.length) messages.push({ role: 'user', content: extra.join('\n\n') });
 
   // Premium: three different ideas at once to pick from (still one dinner for the limits).
-  if (await isPremium(supabase, userId)) {
+  if (premium) {
     const results = await Promise.all(
-      THREE_IDEAS.map((idea) => safeDinner([...messages, { role: 'user', content: idea }], rules)),
+      THREE_IDEAS.map((idea) => safeDinner([...messages, { role: 'user', content: idea }], rules, system)),
     );
     const names = new Set<string>();
     const dinners = results.filter((d): d is SafeDinner => {
@@ -857,7 +885,7 @@ Deno.serve(async (req) => {
     return reply(200, { dinner: dinners[0], dinners, decision: use.decision });
   }
 
-  const result = await safeDinner(messages, rules);
+  const result = await safeDinner(messages, rules, system);
   if (result === 'failed') return failed(502, { error: 'Could not pick a dinner right now. Please try again.' });
   if (result === 'unsafe') {
     return failed(422, { error: "We couldn't find a dinner that is safe for your allergies this time. Please try again." });
@@ -895,11 +923,12 @@ async function isPremium(supabase: SupabaseClient, userId: string): Promise<bool
 async function safeDinner(
   messages: Anthropic.Beta.BetaMessageParam[],
   rules: AllergyRule[],
+  system = SYSTEM,
 ): Promise<SafeDinner | 'failed' | 'unsafe'> {
   for (let attempt = 0; attempt < 3; attempt++) {
     let dinner: Dinner | 'refused' | null;
     try {
-      dinner = await askClaude(messages);
+      dinner = await askClaude(messages, system);
     } catch (err) {
       console.error('Claude request failed', err);
       return 'failed';

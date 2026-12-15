@@ -27,6 +27,8 @@ export default function SuggestionScreen() {
       return {};
     }
   }, [params.today]);
+  // Grocery store mode (Premium): no ingredients, everything goes on the shopping list.
+  const shop = today.shop === true;
   const ingredients = useMemo<Ingredient[]>(() => {
     try {
       return JSON.parse(params.ingredients ?? '[]');
@@ -57,10 +59,15 @@ export default function SuggestionScreen() {
   const [request, setRequest] = useState(0);
   // Ideas left for this dinner (free and trial users), for the gentle note below.
   const [ideasLeft, setIdeasLeft] = useState<number | null>(null);
+  // Grocery store mode: shopping list items ticked off in the shop (by their place in the list).
+  const [inBasket, setInBasket] = useState<number[]>([]);
+  const toggleBasket = (i: number) =>
+    setInBasket((list) => (list.includes(i) ? list.filter((x) => x !== i) : [...list, i]));
+  const ready = shop || ingredients.length > 0;
 
   // Ask the server (and Claude) for one dinner. Runs again for "Something else".
   useEffect(() => {
-    if (ingredients.length === 0) return;
+    if (!ready) return;
     let active = true;
     suggestDinner(ingredients, shown, today)
       .then(({ dinners: list, ideasLeft: left }) => {
@@ -68,6 +75,7 @@ export default function SuggestionScreen() {
         setOptions(list);
         setIdeasLeft(left);
         setPicked(null);
+        setInBasket([]);
         setShown((names) => [...names, ...list.map((d) => d.name)]);
       })
       .catch((err: Error) => {
@@ -80,12 +88,13 @@ export default function SuggestionScreen() {
     };
     // `shown` is read, not watched: only a new request should ask again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ingredients, today, request]);
+  }, [ingredients, today, request, ready]);
 
   // Clear the screen and ask again (for "Something else" and "Try again").
   const askAgain = () => {
     setOptions(null);
     setPicked(null);
+    setInBasket([]);
     setErrorText('');
     setRequest((n) => n + 1);
   };
@@ -125,7 +134,7 @@ export default function SuggestionScreen() {
   }
 
   if (!dinner) {
-    const message = ingredients.length === 0 ? 'No ingredients yet. Go back and add a few.' : errorText;
+    const message = !ready ? 'No ingredients yet. Go back and add a few.' : errorText;
     return (
       <Screen header={<ScreenHeader title="Tonight's dinner" layout="center" />}>
         <View style={styles.waiting} accessibilityLiveRegion="polite">
@@ -134,14 +143,16 @@ export default function SuggestionScreen() {
               <ThemedText color="ink2" style={styles.center}>
                 {message}
               </ThemedText>
-              {ingredients.length > 0 && (
+              {ready && (
                 <Button label="Try again" variant="link" onPress={askAgain} />
               )}
             </>
           ) : (
             <>
               <FoodLoader />
-              <ThemedText color="ink2">Picking tonight&apos;s dinner…</ThemedText>
+              <ThemedText color="ink2">
+                {shop ? 'Picking dinner and your shopping list…' : "Picking tonight's dinner…"}
+              </ThemedText>
             </>
           )}
         </View>
@@ -218,9 +229,44 @@ export default function SuggestionScreen() {
           </View>
         </View>
         <ThemedText color="body">{dinner.why}</ThemedText>
-        <ThemedText type="small" color="ink2">
-          {dinner.toBuy}
-        </ThemedText>
+        {shop && dinner.buy?.length ? (
+          <View style={styles.shopping}>
+            <ThemedText type="overline" color="ink2">
+              SHOPPING LIST · TAP WHEN IN YOUR BASKET
+            </ThemedText>
+            {dinner.buy.map((item, i) => {
+              const done = inBasket.includes(i);
+              return (
+                <Pressable
+                  key={`${i}-${item}`}
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked: done }}
+                  accessibilityLabel={item}
+                  onPress={() => toggleBasket(i)}
+                  style={[styles.item, { backgroundColor: theme.surface, borderColor: theme.line }]}>
+                  <View
+                    style={[
+                      styles.tick,
+                      { borderColor: done ? theme.green : theme.line2 },
+                      done && { backgroundColor: theme.green },
+                    ]}>
+                    {done ? <Icon name="check" color={theme.surface} size={14} /> : null}
+                  </View>
+                  <ThemedText color={done ? 'ink3' : 'ink'} style={[styles.itemText, done && styles.bought]}>
+                    {item}
+                  </ThemedText>
+                </Pressable>
+              );
+            })}
+            <ThemedText type="small" color="ink2">
+              At home you only need salt, pepper and oil.
+            </ThemedText>
+          </View>
+        ) : (
+          <ThemedText type="small" color="ink2">
+            {dinner.toBuy}
+          </ThemedText>
+        )}
         <AllergyNote />
         {ideasNote(ideasLeft) && (
           <ThemedText type="small" color="ink2" accessibilityLiveRegion="polite">
@@ -298,6 +344,33 @@ const styles = StyleSheet.create({
   },
   stepOff: {
     opacity: 0.3,
+  },
+  shopping: {
+    gap: 8,
+  },
+  item: {
+    minHeight: 52,
+    borderRadius: 14,
+    borderWidth: 1,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+  },
+  itemText: {
+    flex: 1,
+  },
+  tick: {
+    width: 24,
+    height: 24,
+    borderRadius: 7,
+    borderWidth: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  bought: {
+    textDecorationLine: 'line-through',
   },
   stepText: {
     fontSize: 20,
