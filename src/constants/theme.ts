@@ -108,3 +108,17 @@ export const Spacing = {
 
 /** Side padding of every screen. */
 export const ScreenPadding = 24;
+
+/**
+ * Widest the content gets. On iPhone the screen is narrower than this, so
+ * nothing changes. On iPad (or a wide iPad window) the content stays in a
+ * centered column instead of stretching edge to edge.
+ */
+export const MaxContentWidth = 640;
+
+/** Spread into a style to keep a block in the centered column. */
+export const CenteredColumn = {
+  width: '100%',
+  maxWidth: MaxContentWidth,
+  alignSelf: 'center',
+} as const;
