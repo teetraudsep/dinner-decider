@@ -11,6 +11,8 @@ export type Dinner = {
   minutes: number;
   serves: number;
   spice: 'Mild' | 'Medium' | 'Hot';
+  /** How easy it is to make. Missing on dinners made before it was added. */
+  effort?: Effort;
   /** e.g. "Italian". Missing on dinners made before it was added. */
   cuisine?: string;
   why: string;
@@ -42,6 +44,9 @@ export type DinnerPhoto = {
   pexelsUrl?: string;
 };
 
+/** How easy a dinner is to make: Easy, Medium or Hard ("Takes effort"). */
+export type Effort = 'Easy' | 'Medium' | 'Hard';
+
 /** "Today's preferences" from the Confirm screen. They apply to this dinner only. */
 export type Today = {
   /** 15/30/45/60. */
@@ -54,6 +59,8 @@ export type Today = {
   eating?: string[];
   /** Extra people tonight, on top of the family (adult portions). */
   guests?: number;
+  /** The hardest dinner allowed today: "Easy" = easy only, "Medium" = easy or medium. Missing = any. */
+  effort?: 'Easy' | 'Medium';
   /** Grocery store mode (Premium): nothing at home, everything goes on the shopping list. */
   shop?: boolean;
 };
@@ -130,6 +137,18 @@ export function spiceText(spice: Dinner['spice']): string {
 /** What a screen reader says for the spice tag. */
 export function spiceLabel(spice: Dinner['spice']): string {
   return { Mild: 'Not spicy', Medium: 'Medium spicy', Hot: 'Very spicy' }[spice] ?? spice;
+}
+
+/** How easy it is to make, as a short tag. Empty for old dinners that don't have it. */
+export function effortText(effort: Dinner['effort']): string {
+  if (!effort) return '';
+  return { Easy: 'Easy', Medium: 'Medium effort', Hard: 'Takes effort' }[effort] ?? '';
+}
+
+/** What a screen reader says for the effort tag. */
+export function effortLabel(effort: Dinner['effort']): string {
+  if (!effort) return '';
+  return { Easy: 'Easy to make', Medium: 'Medium effort to make', Hard: 'Takes effort to make' }[effort] ?? '';
 }
 
 // The dinner the user chose to cook, shared with the Cooking and Rate screens.

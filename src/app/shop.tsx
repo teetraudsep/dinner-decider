@@ -6,7 +6,7 @@ import { Button } from '@/components/button';
 import { Icon } from '@/components/icon';
 import { Screen, ScreenHeader } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
-import { TodayPreferences, type TodayChoice } from '@/components/today-preferences';
+import { effortForServer, TodayPreferences, type TodayChoice } from '@/components/today-preferences';
 import { useTheme } from '@/hooks/use-theme';
 import { hasAiConsent } from '@/lib/account';
 import { getAllowance } from '@/lib/allowance';
@@ -24,7 +24,7 @@ export default function ShopScreen() {
   const { session } = useAuth();
   const userId = session?.user.id;
   const [premium, setPremium] = useState<boolean | null>(null);
-  const [today, setToday] = useState<TodayChoice>({ time: '30 min', cuisines: [], mood: 1, eating: [], guests: 0 });
+  const [today, setToday] = useState<TodayChoice>({ time: '30 min', cuisines: [], mood: 1, eating: [], guests: 0, effort: 'Any' });
   const [family, setFamily] = useState<{ id: string; name: string }[]>([]);
 
   useEffect(() => {
@@ -61,6 +61,7 @@ export default function ShopScreen() {
           minutes: parseInt(today.time, 10),
           cuisines: today.cuisines,
           adventure: today.mood,
+          ...effortForServer(today.effort),
           ...(family.length ? { eating: today.eating } : {}),
           guests: today.guests,
         }),
@@ -156,7 +157,7 @@ function ShopPreview() {
       </ThemedText>
       <ThemedText type="headline">{EXAMPLE.name}</ThemedText>
       <ThemedText type="small" color="ink2">
-        {EXAMPLE.minutes} min · Serves {EXAMPLE.serves} · Not spicy
+        {EXAMPLE.minutes} min · Easy · Serves {EXAMPLE.serves} · Not spicy
       </ThemedText>
       <ThemedText type="overline" color="ink2" style={styles.listTitle}>
         SHOPPING LIST

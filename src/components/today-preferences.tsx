@@ -8,6 +8,9 @@ import { useTheme } from '@/hooks/use-theme';
 import { FESTIVE_STYLES, festiveNow } from '@/lib/festive';
 
 export const TIMES = ['15 min', '30 min', '45 min', '60 min'] as const;
+/** "How easy today?": the hardest dinner allowed. "Any" sends nothing. */
+export const EFFORTS = ['Easy', 'Medium', 'Any'] as const;
+const EFFORT_SUMMARY: Record<string, string> = { Easy: 'Easy to make', Medium: 'Easy or medium', Any: '' };
 const MOODS = ['Comfort food', 'Mostly comfort', 'A bit of both', 'Adventurous', 'Very adventurous'];
 const MAX_MATCHES = 12;
 
@@ -18,6 +21,8 @@ export type TodayChoice = {
   cuisines: string[];
   /** 0 = comfort food … 4 = very adventurous */
   mood: number;
+  /** "Easy", "Medium" (easy or medium) or "Any". */
+  effort: (typeof EFFORTS)[number];
   /** Ids of the family members eating today. Starts from their "eating tonight" switch. */
   eating: string[];
   /** Extra people tonight (adult portions), on top of the family members picked. */
@@ -33,8 +38,13 @@ type Props = {
   family: { id: string; name: string }[];
 };
 
+/** What to send the server for the effort choice: nothing for "Any". */
+export function effortForServer(effort: TodayChoice['effort']): { effort?: 'Easy' | 'Medium' } {
+  return effort === 'Any' ? {} : { effort };
+}
+
 /**
- * "Today's preferences" on the Confirm screen: who's eating, time, cuisine and
+ * "Today's preferences" on the Confirm screen: who's eating, time, how easy, cuisine and
  * comfort vs adventurous for tonight's dinner only. Starts from the Household settings.
  * Folded into one summary line until tapped, to keep the screen short.
  */
@@ -42,7 +52,7 @@ export function TodayPreferences({ value, onChange, family }: Props) {
   const theme = useTheme();
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
-  const { time, cuisines, mood, eating, guests } = value;
+  const { time, cuisines, mood, eating, guests, effort } = value;
   // Christmas, Easter, Midsummer or New Year when one is coming up. Only a hint: never picked for you.
   const [festive] = useState(() => festiveNow());
   const festiveOn = festive ? cuisines.includes(festive.style) : false;
@@ -52,7 +62,7 @@ export function TodayPreferences({ value, onChange, family }: Props) {
   const guestText = guests ? `${guests} guest${guests === 1 ? '' : 's'}` : '';
   const familyText = family.length ? (present.length === family.length ? 'Everyone' : present.map((m) => m.name).join(', ')) : '';
   const peopleText = [familyText, guestText].filter(Boolean).join(' + ');
-  const summary = [peopleText || null, time, cuisineText, MOODS[mood] ?? MOODS[1]]
+  const summary = [peopleText || null, time, EFFORT_SUMMARY[effort] || null, cuisineText, MOODS[mood] ?? MOODS[1]]
     .filter(Boolean)
     .join(' · ');
 
@@ -150,6 +160,15 @@ export function TodayPreferences({ value, onChange, family }: Props) {
           <View style={styles.group}>
             <ThemedText type="label">How much time do you have today?</ThemedText>
             <Segmented options={TIMES} value={time} onChange={(t) => onChange({ ...value, time: t })} />
+          </View>
+
+          <View style={styles.group}>
+            <ThemedText type="label">How easy should it be today?</ThemedText>
+            <Segmented
+              options={EFFORTS}
+              value={effort}
+              onChange={(e) => onChange({ ...value, effort: e as TodayChoice['effort'] })}
+            />
           </View>
 
           <View style={styles.group}>
