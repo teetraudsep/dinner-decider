@@ -15,6 +15,8 @@ export type Dinner = {
   cuisine?: string;
   why: string;
   toBuy: string;
+  /** What to buy, one item per entry with its amount. Missing on older dinners. */
+  buy?: string[];
   uses: string;
   steps: string[];
   /** Every ingredient in the dish (the server checked these against allergies). */
@@ -50,6 +52,10 @@ export type Today = {
   adventure?: number;
   /** Ids of the family members eating today. Missing = use their "eating tonight" switches. */
   eating?: string[];
+  /** Extra people tonight, on top of the family (adult portions). */
+  guests?: number;
+  /** Grocery store mode (Premium): nothing at home, everything goes on the shopping list. */
+  shop?: boolean;
 };
 
 /**
@@ -58,16 +64,19 @@ export type Today = {
  * Claude is called there, on the server, which also enforces allergies.
  * `skip` lists dishes already shown, so "Something else" gets new ideas.
  * Throws a LimitReachedError when the user has no free dinners left.
+ * `ideasLeft` is how many more ideas this dinner has (free and trial users only).
+ * With `today.shop` (grocery store mode, Premium) no ingredients are needed.
  */
 export async function suggestDinner(
   ingredients: Ingredient[],
   skip: string[] = [],
   today: Today = {},
-): Promise<Dinner[]> {
+): Promise<{ dinners: Dinner[]; ideasLeft: number | null }> {
   const { data, error } = await supabase.functions.invoke<{
     dinner: Dinner;
     dinners?: Dinner[];
     decision?: string | null;
+    ideasLeft?: number | null;
   }>('suggest-dinner', {
     body: {
       ingredients: ingredients.map(toServer),
@@ -81,7 +90,10 @@ export async function suggestDinner(
   if (error) throw await functionError(error, fallback);
   if (!data?.dinner) throw new Error(fallback);
   setDecision(data.decision);
-  return data.dinners?.length ? data.dinners : [data.dinner];
+  return {
+    dinners: data.dinners?.length ? data.dinners : [data.dinner],
+    ideasLeft: typeof data.ideasLeft === 'number' ? data.ideasLeft : null,
+  };
 }
 
 const RECOOK_TIMEOUT_MS = 20_000;

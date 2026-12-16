@@ -15,9 +15,9 @@ const MEASURES = [
   'pinch', 'slice', 'slices', 'piece', 'pieces', 'fillet', 'fillets',
 ];
 
-// Shop sizes that don't grow with the number of people: one bottle of soy sauce is
-// still enough for six. Times, temperatures and sizes never change either.
-const PACKAGE = /^\s*(?:(?:small|large|big|medium|mini)\s+)?(?:bottle|jar|tube|bulb)s?\b/i;
+// Shop sizes that don't grow with the number of people: one bottle of soy sauce (or one
+// bag of rice) is still enough for six. Times, temperatures and sizes never change either.
+const PACKAGE = /^\s*(?:(?:small|large|big|medium|mini)\s+)?(?:bottle|jar|tube|bulb|bag|pack|packet|box|bunch)(?:s|es)?\b/i;
 const KEEP = [
   'min', 'mins', 'minute', 'minutes', 'hour', 'hours', 'hr', 'hrs', 'sec', 'seconds',
   '°', '°c', '°f', 'c', 'f', 'degrees', 'cm', 'mm', 'inch', 'inches', 'x', '%',
@@ -91,6 +91,7 @@ export function scaleDinner(dinner: Dinner, serves: number): Dinner {
     serves,
     uses: scaleText(dinner.uses, factor),
     toBuy: scaleText(dinner.toBuy, factor),
+    ...(dinner.buy ? { buy: dinner.buy.map((item) => scaleText(item, factor)) } : {}),
     steps: dinner.steps.map((step) => scaleText(step, factor, true)),
   };
 }

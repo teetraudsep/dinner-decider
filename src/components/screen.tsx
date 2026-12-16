@@ -14,7 +14,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Icon } from '@/components/icon';
 import { ThemedText } from '@/components/themed-text';
-import { ScreenPadding, type ThemeColor } from '@/constants/theme';
+import { CenteredColumn, ScreenPadding, type ThemeColor } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
 /** Go back one screen; if there is nothing to go back to, go Home. */
@@ -130,6 +130,7 @@ const styles = StyleSheet.create({
   safe: { flex: 1 },
   flex: { flex: 1 },
   header: {
+    ...CenteredColumn,
     paddingHorizontal: ScreenPadding,
     paddingTop: 12,
     paddingBottom: 8,
@@ -158,12 +159,14 @@ const styles = StyleSheet.create({
   },
   backSpacer: { width: 44 },
   content: {
+    ...CenteredColumn,
     flexGrow: 1,
     paddingHorizontal: ScreenPadding,
     paddingTop: 8,
     paddingBottom: 16,
   },
   footer: {
+    ...CenteredColumn,
     gap: 6,
     paddingHorizontal: ScreenPadding,
     paddingTop: 8,

@@ -8,7 +8,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { FoodLoader } from '@/components/food-loader';
 import { Icon } from '@/components/icon';
 import { BackButton } from '@/components/screen';
-import { CameraColors as C, Colors } from '@/constants/theme';
+import { CameraColors as C, CenteredColumn, Colors } from '@/constants/theme';
 import { hasAiConsent } from '@/lib/account';
 import { useAuth } from '@/lib/auth';
 import { MAX_PHOTOS, uploadPhoto, type LocalPhoto } from '@/lib/ingredients';
@@ -103,101 +103,103 @@ export default function CaptureScreen() {
 
   return (
     <SafeAreaView style={styles.safe}>
-      <View style={styles.header}>
-        <BackButton background="rgba(255,255,255,0.12)" borderColor="transparent" color={C.text} />
-        <Text style={styles.headerTitle}>Fridge, pantry, shelves</Text>
-        <View style={styles.spacer} />
-      </View>
+      <View style={styles.column}>
+        <View style={styles.header}>
+          <BackButton background="rgba(255,255,255,0.12)" borderColor="transparent" color={C.text} />
+          <Text style={styles.headerTitle}>Fridge, pantry, shelves</Text>
+          <View style={styles.spacer} />
+        </View>
 
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Take photo"
-        onPress={takePhoto}
-        disabled={uploading || roomLeft <= 0}
-        style={styles.viewfinder}>
-        {latest ? (
-          <Image source={{ uri: latest.uri }} style={StyleSheet.absoluteFill} contentFit="cover" />
-        ) : (
-          <>
-            <Icon name="camera" color={C.muted} size={40} />
-            <Text style={styles.viewfinderText}>Tap to take a photo</Text>
-            <Text style={styles.tip}>Up to {MAX_PHOTOS} photos</Text>
-            <Text style={styles.tip}>Tip: open the door wide, lights on</Text>
-          </>
-        )}
-        {uploading ? (
-          <View style={styles.overlay}>
-            <FoodLoader />
-            <Text style={styles.viewfinderText}>Uploading…</Text>
-          </View>
-        ) : null}
-      </Pressable>
-
-      <View style={styles.thumbs}>
-        {photos.slice(-3).map((photo, i) => (
-          <Pressable
-            key={photo.uri}
-            accessibilityRole="button"
-            accessibilityLabel="Remove this photo"
-            disabled={uploading}
-            onPress={() => setPhotos((p) => p.filter((x) => x.uri !== photo.uri))}
-            style={[styles.thumb, { backgroundColor: i % 2 ? C.thumbPantry : C.thumbFridge }]}>
-            <Image source={{ uri: photo.uri }} style={StyleSheet.absoluteFill} contentFit="cover" />
-            <View style={styles.thumbRemove}>
-              <Icon name="close" color={C.text} size={12} />
-            </View>
-          </Pressable>
-        ))}
-        {roomLeft > 0 ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Add another photo"
-            onPress={takePhoto}
-            disabled={uploading}
-            style={[styles.thumb, styles.thumbAdd]}>
-            <Icon name="plus" color={C.faint} size={22} />
-          </Pressable>
-        ) : null}
-        <Text style={styles.count}>
-          {photos.length} of {MAX_PHOTOS} photos
-        </Text>
-      </View>
-
-      <View style={styles.controls}>
-        <Pressable
-          accessibilityRole="button"
-          onPress={pickFromLibrary}
-          disabled={uploading || roomLeft <= 0}
-          style={styles.library}>
-          <Text style={styles.libraryText}>From library</Text>
-        </Pressable>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Take photo"
           onPress={takePhoto}
           disabled={uploading || roomLeft <= 0}
-          style={({ pressed }) => [styles.shutter, pressed && { opacity: 0.7 }]}>
-          <View style={styles.shutterInner} />
+          style={styles.viewfinder}>
+          {latest ? (
+            <Image source={{ uri: latest.uri }} style={StyleSheet.absoluteFill} contentFit="cover" />
+          ) : (
+            <>
+              <Icon name="camera" color={C.muted} size={40} />
+              <Text style={styles.viewfinderText}>Tap to take a photo</Text>
+              <Text style={styles.tip}>Up to {MAX_PHOTOS} photos</Text>
+              <Text style={styles.tip}>Tip: open the door wide, lights on</Text>
+            </>
+          )}
+          {uploading ? (
+            <View style={styles.overlay}>
+              <FoodLoader />
+              <Text style={styles.viewfinderText}>Uploading…</Text>
+            </View>
+          ) : null}
         </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityState={{ disabled: photos.length === 0 || uploading }}
-          onPress={done}
-          disabled={photos.length === 0 || uploading}
-          style={[styles.done, (photos.length === 0 || uploading) && { opacity: 0.4 }]}>
-          <Text style={styles.doneText}>Done</Text>
-        </Pressable>
-      </View>
 
-      {photos.length === 0 ? (
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => router.push({ pathname: '/confirm', params: planFor ? { for: planFor } : {} })}
-          disabled={uploading}
-          style={styles.skip}>
-          <Text style={styles.skipText}>Skip photos, type ingredients instead</Text>
-        </Pressable>
-      ) : null}
+        <View style={styles.thumbs}>
+          {photos.slice(-3).map((photo, i) => (
+            <Pressable
+              key={photo.uri}
+              accessibilityRole="button"
+              accessibilityLabel="Remove this photo"
+              disabled={uploading}
+              onPress={() => setPhotos((p) => p.filter((x) => x.uri !== photo.uri))}
+              style={[styles.thumb, { backgroundColor: i % 2 ? C.thumbPantry : C.thumbFridge }]}>
+              <Image source={{ uri: photo.uri }} style={StyleSheet.absoluteFill} contentFit="cover" />
+              <View style={styles.thumbRemove}>
+                <Icon name="close" color={C.text} size={12} />
+              </View>
+            </Pressable>
+          ))}
+          {roomLeft > 0 ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Add another photo"
+              onPress={takePhoto}
+              disabled={uploading}
+              style={[styles.thumb, styles.thumbAdd]}>
+              <Icon name="plus" color={C.faint} size={22} />
+            </Pressable>
+          ) : null}
+          <Text style={styles.count}>
+            {photos.length} of {MAX_PHOTOS} photos
+          </Text>
+        </View>
+
+        <View style={styles.controls}>
+          <Pressable
+            accessibilityRole="button"
+            onPress={pickFromLibrary}
+            disabled={uploading || roomLeft <= 0}
+            style={styles.library}>
+            <Text style={styles.libraryText}>From library</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Take photo"
+            onPress={takePhoto}
+            disabled={uploading || roomLeft <= 0}
+            style={({ pressed }) => [styles.shutter, pressed && { opacity: 0.7 }]}>
+            <View style={styles.shutterInner} />
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ disabled: photos.length === 0 || uploading }}
+            onPress={done}
+            disabled={photos.length === 0 || uploading}
+            style={[styles.done, (photos.length === 0 || uploading) && { opacity: 0.4 }]}>
+            <Text style={styles.doneText}>Done</Text>
+          </Pressable>
+        </View>
+
+        {photos.length === 0 ? (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => router.push({ pathname: '/confirm', params: planFor ? { for: planFor } : {} })}
+            disabled={uploading}
+            style={styles.skip}>
+            <Text style={styles.skipText}>Skip photos, type ingredients instead</Text>
+          </Pressable>
+        ) : null}
+      </View>
     </SafeAreaView>
   );
 }
@@ -206,6 +208,11 @@ const styles = StyleSheet.create({
   safe: {
     flex: 1,
     backgroundColor: C.bg,
+  },
+  // Centered column on iPad.
+  column: {
+    ...CenteredColumn,
+    flex: 1,
     paddingHorizontal: 20,
     gap: 18,
   },

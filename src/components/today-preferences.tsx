@@ -5,6 +5,7 @@ import { Chip, Segmented } from '@/components/chip';
 import { ThemedText } from '@/components/themed-text';
 import { ALL_CUISINES, POPULAR_CUISINES } from '@/constants/cuisines';
 import { useTheme } from '@/hooks/use-theme';
+import { FESTIVE_STYLES, festiveNow } from '@/lib/festive';
 
 export const TIMES = ['15 min', '30 min', '45 min', '60 min'] as const;
 const MOODS = ['Comfort food', 'Mostly comfort', 'A bit of both', 'Adventurous', 'Very adventurous'];
@@ -19,7 +20,11 @@ export type TodayChoice = {
   mood: number;
   /** Ids of the family members eating today. Starts from their "eating tonight" switch. */
   eating: string[];
+  /** Extra people tonight (adult portions), on top of the family members picked. */
+  guests: number;
 };
+
+const MAX_GUESTS = 10;
 
 type Props = {
   value: TodayChoice;
@@ -37,12 +42,17 @@ export function TodayPreferences({ value, onChange, family }: Props) {
   const theme = useTheme();
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
-  const { time, cuisines, mood, eating } = value;
+  const { time, cuisines, mood, eating, guests } = value;
+  // Christmas, Easter, Midsummer or New Year when one is coming up. Only a hint: never picked for you.
+  const [festive] = useState(() => festiveNow());
+  const festiveOn = festive ? cuisines.includes(festive.style) : false;
 
   const cuisineText = cuisines.length ? cuisines.slice(0, 2).join(', ') + (cuisines.length > 2 ? '…' : '') : 'Any cuisine';
   const present = family.filter((m) => eating.includes(m.id));
-  const peopleText = present.length === family.length ? 'Everyone' : present.map((m) => m.name).join(', ');
-  const summary = [family.length ? peopleText : null, time, cuisineText, MOODS[mood] ?? MOODS[1]]
+  const guestText = guests ? `${guests} guest${guests === 1 ? '' : 's'}` : '';
+  const familyText = family.length ? (present.length === family.length ? 'Everyone' : present.map((m) => m.name).join(', ')) : '';
+  const peopleText = [familyText, guestText].filter(Boolean).join(' + ');
+  const summary = [peopleText || null, time, cuisineText, MOODS[mood] ?? MOODS[1]]
     .filter(Boolean)
     .join(' · ');
 
@@ -60,9 +70,15 @@ export function TodayPreferences({ value, onChange, family }: Props) {
     setSearch('');
   };
 
+  // Tapping the hint makes tonight a festive dinner (instead of the usual cuisines). Tap again to undo.
+  const toggleFestive = () => {
+    if (!festive) return;
+    onChange({ ...value, cuisines: festiveOn ? cuisines.filter((c) => c !== festive.style) : [festive.style] });
+  };
+
   const query = search.trim().toLowerCase();
   const shown = query
-    ? [...new Set([...cuisines, ...ALL_CUISINES])].filter((c) => c.toLowerCase().includes(query)).slice(0, MAX_MATCHES)
+    ? [...new Set([...cuisines, ...ALL_CUISINES, ...FESTIVE_STYLES.map((f) => f.style)])].filter((c) => c.toLowerCase().includes(query)).slice(0, MAX_MATCHES)
     : [...new Set([...cuisines, ...POPULAR_CUISINES])];
 
   return (
@@ -84,18 +100,52 @@ export function TodayPreferences({ value, onChange, family }: Props) {
         </ThemedText>
       </Pressable>
 
+      {festive ? (
+        <View style={styles.festive}>
+          <Chip
+            label={`${festive.emoji} ${festiveOn ? festive.hint.replace('?', '') : festive.hint}`}
+            selected={festiveOn}
+            onPress={toggleFestive}
+          />
+        </View>
+      ) : null}
+
       {open ? (
         <View style={styles.body}>
-          {family.length ? (
-            <View style={styles.group}>
-              <ThemedText type="label">Who&apos;s eating today?</ThemedText>
+          <View style={styles.group}>
+            <ThemedText type="label">Who&apos;s eating today?</ThemedText>
+            {family.length ? (
               <View style={styles.chips}>
                 {family.map((m) => (
                   <Chip key={m.id} label={m.name} selected={eating.includes(m.id)} onPress={() => togglePerson(m.id)} />
                 ))}
               </View>
+            ) : null}
+            <View style={styles.guests}>
+              <ThemedText type="small" style={styles.guestsLabel}>
+                Guests
+              </ThemedText>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="One guest less"
+                disabled={guests <= 0}
+                onPress={() => onChange({ ...value, guests: Math.max(0, guests - 1) })}
+                style={[styles.step, { borderColor: theme.line3 }, guests <= 0 && styles.stepOff]}>
+                <ThemedText type="label">−</ThemedText>
+              </Pressable>
+              <ThemedText type="label" style={styles.guestsCount} accessibilityLabel={`${guests} guests`}>
+                {guests}
+              </ThemedText>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="One guest more"
+                disabled={guests >= MAX_GUESTS}
+                onPress={() => onChange({ ...value, guests: Math.min(MAX_GUESTS, guests + 1) })}
+                style={[styles.step, { borderColor: theme.line3 }, guests >= MAX_GUESTS && styles.stepOff]}>
+                <ThemedText type="label">+</ThemedText>
+              </Pressable>
             </View>
-          ) : null}
+          </View>
 
           <View style={styles.group}>
             <ThemedText type="label">How much time do you have today?</ThemedText>
@@ -182,6 +232,10 @@ const styles = StyleSheet.create({
   link: {
     fontWeight: 500,
   },
+  festive: {
+    flexDirection: 'row',
+    paddingBottom: 12,
+  },
   body: {
     gap: 18,
     paddingBottom: 16,
@@ -224,6 +278,29 @@ const styles = StyleSheet.create({
     width: 18,
     height: 18,
     borderRadius: 9,
+  },
+  guests: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  guestsLabel: {
+    flex: 1,
+  },
+  guestsCount: {
+    minWidth: 24,
+    textAlign: 'center',
+  },
+  step: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stepOff: {
+    opacity: 0.35,
   },
   scaleLabels: {
     flexDirection: 'row',
