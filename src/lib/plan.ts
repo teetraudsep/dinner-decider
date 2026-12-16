@@ -3,6 +3,7 @@ import { FunctionsFetchError } from '@supabase/supabase-js';
 import { clearDecision, functionError, getDecision } from '@/lib/allowance';
 import type { Dinner } from '@/lib/dinner';
 import { toServer, type Ingredient } from '@/lib/ingredients';
+import { clearLastList } from '@/lib/last-list';
 import { supabase } from '@/lib/supabase';
 
 /** A Premium plan: 3 to 7 dinners and one shopping list. Mirrors `meal_plans`. */
@@ -68,6 +69,7 @@ export async function planWeek(ingredients: Ingredient[], days = wantedDays): Pr
   );
   // The week is decided: the next scan starts a new dinner.
   clearDecision();
+  clearLastList();
   return plan;
 }
 

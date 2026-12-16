@@ -1,7 +1,7 @@
 import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
-import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { useCallback, useEffect, useState } from 'react';
 import { Alert, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -12,6 +12,7 @@ import { CameraColors as C, CenteredColumn, Colors } from '@/constants/theme';
 import { hasAiConsent } from '@/lib/account';
 import { useAuth } from '@/lib/auth';
 import { MAX_PHOTOS, uploadPhoto, type LocalPhoto } from '@/lib/ingredients';
+import { loadLastList } from '@/lib/last-list';
 
 const ACCENT = Colors.light.accent;
 
@@ -39,6 +40,21 @@ export default function CaptureScreen() {
   const [uploading, setUploading] = useState(false);
 
   const roomLeft = MAX_PHOTOS - photos.length;
+
+  // The list from the last scan (e.g. after going back by mistake): offer to continue
+  // with it, so no new scan is needed. Checked each time this screen comes back into view.
+  const [lastCount, setLastCount] = useState(0);
+  const userId = session?.user.id;
+  useFocusEffect(
+    useCallback(() => {
+      if (!userId) return;
+      let active = true;
+      loadLastList(userId).then((list) => active && setLastCount(list?.length ?? 0));
+      return () => {
+        active = false;
+      };
+    }, [userId]),
+  );
 
   // Nothing goes to the AI until the user has said OK once (Apple guideline 5.1.2(i)).
   useEffect(() => {
@@ -190,6 +206,20 @@ export default function CaptureScreen() {
           </Pressable>
         </View>
 
+        {photos.length === 0 && lastCount > 0 ? (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() =>
+              router.push({ pathname: '/confirm', params: { resume: '1', ...(planFor ? { for: planFor } : {}) } })
+            }
+            disabled={uploading}
+            style={({ pressed }) => [styles.resume, pressed && { opacity: 0.7 }]}>
+            <Text style={styles.resumeText}>
+              Continue with your last list ({lastCount} {lastCount === 1 ? 'item' : 'items'})
+            </Text>
+          </Pressable>
+        ) : null}
+
         {photos.length === 0 ? (
           <Pressable
             accessibilityRole="button"
@@ -284,6 +314,15 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingBottom: 0,
   },
+  resume: {
+    minHeight: 56,
+    borderRadius: 16,
+    backgroundColor: ACCENT,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 16,
+  },
+  resumeText: { color: '#fff', fontSize: 17, fontWeight: 700, textAlign: 'center' },
   skip: { minHeight: 44, alignItems: 'center', justifyContent: 'center', marginTop: -6 },
   skipText: { color: C.text, fontSize: 16, textDecorationLine: 'underline' },
   count: { marginLeft: 'auto', color: C.muted, fontSize: 14 },
