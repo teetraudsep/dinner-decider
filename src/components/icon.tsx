@@ -7,6 +7,8 @@ import type { ColorValue } from 'react-native';
  */
 const ICONS = {
   back: { ios: 'chevron.left', android: 'arrow_back', web: 'arrow_back' },
+  down: { ios: 'chevron.down', android: 'expand_more', web: 'expand_more' },
+  up: { ios: 'chevron.up', android: 'expand_less', web: 'expand_less' },
   person: { ios: 'person', android: 'person', web: 'person' },
   camera: { ios: 'camera', android: 'photo_camera', web: 'photo_camera' },
   calendar: { ios: 'calendar', android: 'calendar_month', web: 'calendar_month' },

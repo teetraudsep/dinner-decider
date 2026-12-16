@@ -6,9 +6,11 @@ import { FoodLoader } from '@/components/food-loader';
 import { Button } from '@/components/button';
 import { Chip, Segmented } from '@/components/chip';
 import { Icon } from '@/components/icon';
+import { PickField } from '@/components/pick-field';
 import { Screen, ScreenHeader, goBack } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
 import { ALL_CUISINES, MAX_CUISINES, POPULAR_CUISINES } from '@/constants/cuisines';
+import { ALLERGY_OPTIONS, DISLIKE_OPTIONS } from '@/constants/food-options';
 import { useTheme } from '@/hooks/use-theme';
 import { deleteAccount } from '@/lib/account';
 import { useAuth } from '@/lib/auth';
@@ -93,8 +95,9 @@ export default function ProfileScreen() {
   // family members switched on for tonight.
   const [people, setPeople] = useState(d.householdSize);
   const [familyCount, setFamilyCount] = useState<number | null>(null);
-  const [avoid, setAvoid] = useState(d.pickyEaters);
-  const [allergies, setAllergies] = useState('');
+  // Saved as one line of text ("Mushrooms, Onion"), picked as a list.
+  const [avoid, setAvoid] = useState<string[]>(parseList(d.pickyEaters));
+  const [allergies, setAllergies] = useState<string[]>([]);
   const [time, setTime] = useState<string>(timeLabel(d.weeknightMinutes));
   const [spice, setSpice] = useState<string>(spiceLabel(d.spiceLevel));
   const [cuisines, setCuisines] = useState(d.favoriteCuisines);
@@ -134,8 +137,8 @@ export default function ProfileScreen() {
     loadProfile(userId)
       .then((p) => {
         setPeople(p.householdSize);
-        setAvoid(p.pickyEaters);
-        setAllergies(p.allergies.join(', '));
+        setAvoid(parseList(p.pickyEaters));
+        setAllergies(p.allergies);
         setTime(timeLabel(p.weeknightMinutes));
         setSpice(spiceLabel(p.spiceLevel));
         setCuisines(p.favoriteCuisines);
@@ -165,8 +168,8 @@ export default function ProfileScreen() {
     try {
       await saveProfile(userId, {
         householdSize: people,
-        pickyEaters: avoid,
-        allergies: parseList(allergies),
+        pickyEaters: avoid.join(', '),
+        allergies,
         weeknightMinutes: parseInt(time, 10) as Profile['weeknightMinutes'],
         spiceLevel: spice.toLowerCase() as Profile['spiceLevel'],
         favoriteCuisines: cuisines,
@@ -201,7 +204,6 @@ export default function ProfileScreen() {
   const canAddCustom =
     query.length > 1 && ![...cuisines, ...ALL_CUISINES].some((c) => sameName(c, query));
 
-  const input = [styles.input, { color: theme.ink2 }];
   const divider = { borderBottomWidth: 1, borderBottomColor: theme.divider };
 
   if (!loaded) {
@@ -241,29 +243,25 @@ export default function ProfileScreen() {
           </ThemedText>
         </Pressable>
         <View style={[styles.field, divider]}>
-          <ThemedText style={styles.rowLabel} nativeID="avoid-label">
-            Picky eaters / avoid
-          </ThemedText>
-          <TextInput
-            accessibilityLabelledBy="avoid-label"
-            accessibilityLabel="Picky eaters / avoid"
+          <ThemedText style={styles.rowLabel}>Picky eaters / avoid</ThemedText>
+          <PickField
+            label="Picky eaters / avoid"
+            options={DISLIKE_OPTIONS}
             value={avoid}
-            onChangeText={setAvoid}
-            style={input}
+            onChange={setAvoid}
+            placeholder="Nothing to avoid"
+            otherPlaceholder="e.g. broccoli"
           />
         </View>
         <View style={styles.field}>
-          <ThemedText style={styles.rowLabel} nativeID="allergy-label">
-            Allergies
-          </ThemedText>
-          <TextInput
-            accessibilityLabelledBy="allergy-label"
-            accessibilityLabel="Allergies"
+          <ThemedText style={styles.rowLabel}>Allergies</ThemedText>
+          <PickField
+            label="Allergies"
+            options={ALLERGY_OPTIONS}
             value={allergies}
-            onChangeText={setAllergies}
-            placeholder="e.g. nuts, shellfish (comma-separated)"
-            placeholderTextColor={theme.ink3}
-            style={input}
+            onChange={setAllergies}
+            placeholder="None"
+            otherPlaceholder="e.g. kiwi"
           />
           <ThemedText type="caption" color="alertText">
             Never in any dinner we suggest.
@@ -402,12 +400,8 @@ const styles = StyleSheet.create({
     fontWeight: 500,
   },
   field: {
-    paddingVertical: 10,
-    gap: 4,
-  },
-  input: {
-    fontSize: 15,
-    padding: 0,
+    paddingVertical: 12,
+    gap: 8,
   },
   group: {
     gap: 8,

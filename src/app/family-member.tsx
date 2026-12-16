@@ -4,8 +4,15 @@ import { Alert, StyleSheet, TextInput, View } from 'react-native';
 
 import { FoodLoader } from '@/components/food-loader';
 import { Button } from '@/components/button';
+import { PickField } from '@/components/pick-field';
 import { Screen, ScreenHeader, goBack } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
+import {
+  AGE_OPTIONS,
+  ALLERGY_OPTIONS,
+  DISLIKE_OPTIONS,
+  LIKE_OPTIONS,
+} from '@/constants/food-options';
 import { useTheme } from '@/hooks/use-theme';
 import {
   addFamilyMember,
@@ -14,7 +21,6 @@ import {
   getFamilyMember,
   updateFamilyMember,
 } from '@/lib/family';
-import { parseList } from '@/lib/profile';
 
 /** Add a family member (no id) or edit one (?id=...). */
 export default function FamilyMemberScreen() {
@@ -26,9 +32,9 @@ export default function FamilyMemberScreen() {
   const [saving, setSaving] = useState(false);
   const [name, setName] = useState('');
   const [age, setAge] = useState('');
-  const [likes, setLikes] = useState('');
-  const [dislikes, setDislikes] = useState('');
-  const [allergies, setAllergies] = useState('');
+  const [likes, setLikes] = useState<string[]>([]);
+  const [dislikes, setDislikes] = useState<string[]>([]);
+  const [allergies, setAllergies] = useState<string[]>([]);
   const [eatingTonight, setEatingTonight] = useState(true);
 
   useEffect(() => {
@@ -42,9 +48,9 @@ export default function FamilyMemberScreen() {
         }
         setName(m.name);
         setAge(m.age);
-        setLikes(m.likes.join(', '));
-        setDislikes(m.dislikes.join(', '));
-        setAllergies(m.allergies.join(', '));
+        setLikes(m.likes);
+        setDislikes(m.dislikes);
+        setAllergies(m.allergies);
         setEatingTonight(m.eatingTonight);
       })
       .catch((e) => Alert.alert('Could not load', familyErrorText(e)))
@@ -60,9 +66,9 @@ export default function FamilyMemberScreen() {
     const member = {
       name,
       age,
-      likes: parseList(likes),
-      dislikes: parseList(dislikes),
-      allergies: parseList(allergies),
+      likes,
+      dislikes,
+      allergies,
       eatingTonight,
     };
     try {
@@ -133,56 +139,52 @@ export default function FamilyMemberScreen() {
       </Field>
 
       <Field label="Age" id="age">
-        <TextInput
-          accessibilityLabel="Age"
-          value={age}
-          onChangeText={setAge}
-          placeholder="e.g. Adult, or Child, 9"
-          placeholderTextColor={theme.ink3}
-          maxLength={40}
-          style={input}
+        <PickField
+          label="Age"
+          single
+          options={AGE_OPTIONS}
+          value={age ? [age] : []}
+          onChange={(v) => setAge(v[0] ?? '')}
+          placeholder="Choose age"
+          otherPlaceholder="e.g. Grandma, 70"
         />
       </Field>
 
       <Field label="Likes" id="likes">
-        <TextInput
-          accessibilityLabel="Likes"
+        <PickField
+          label="Likes"
+          options={LIKE_OPTIONS}
           value={likes}
-          onChangeText={setLikes}
-          placeholder="e.g. pasta, chicken"
-          placeholderTextColor={theme.ink3}
-          style={input}
+          onChange={setLikes}
+          placeholder="Choose what they like"
+          otherPlaceholder="e.g. tacos"
         />
       </Field>
 
       <Field label="Won't eat" id="dislikes">
-        <TextInput
-          accessibilityLabel="Won't eat"
+        <PickField
+          label="Won't eat"
+          options={DISLIKE_OPTIONS}
           value={dislikes}
-          onChangeText={setDislikes}
-          placeholder="e.g. mushrooms, spicy"
-          placeholderTextColor={theme.ink3}
-          style={input}
+          onChange={setDislikes}
+          placeholder="Choose what they won't eat"
+          otherPlaceholder="e.g. broccoli"
         />
       </Field>
 
       <Field label="Allergies" id="allergies">
-        <TextInput
-          accessibilityLabel="Allergies"
+        <PickField
+          label="Allergies"
+          options={ALLERGY_OPTIONS}
           value={allergies}
-          onChangeText={setAllergies}
-          placeholder="e.g. nuts, shellfish"
-          placeholderTextColor={theme.ink3}
-          style={input}
+          onChange={setAllergies}
+          placeholder="None"
+          otherPlaceholder="e.g. kiwi"
         />
         <ThemedText type="caption" color="alertText">
           Never in any dinner we suggest.
         </ThemedText>
       </Field>
-
-      <ThemedText type="caption" color="ink3">
-        Separate several with commas.
-      </ThemedText>
 
       {editing ? (
         <View style={styles.remove}>
