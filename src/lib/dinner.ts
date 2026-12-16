@@ -70,6 +70,7 @@ export type Today = {
  * one for free users, up to three to pick from for Premium.
  * Claude is called there, on the server, which also enforces allergies.
  * `skip` lists dishes already shown, so "Something else" gets new ideas.
+ * `shownCuisines` lists their cuisines, so the server can pick a different one next.
  * Throws a LimitReachedError when the user has no free dinners left.
  * `ideasLeft` is how many more ideas this dinner has (free and trial users only).
  * With `today.shop` (grocery store mode, Premium) no ingredients are needed.
@@ -78,6 +79,7 @@ export async function suggestDinner(
   ingredients: Ingredient[],
   skip: string[] = [],
   today: Today = {},
+  shownCuisines: string[] = [],
 ): Promise<{ dinners: Dinner[]; ideasLeft: number | null }> {
   const { data, error } = await supabase.functions.invoke<{
     dinner: Dinner;
@@ -88,6 +90,7 @@ export async function suggestDinner(
     body: {
       ingredients: ingredients.map(toServer),
       skip,
+      shownCuisines,
       decision: getDecision(),
       ...today,
     },

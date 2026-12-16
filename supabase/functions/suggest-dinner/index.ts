@@ -17,6 +17,11 @@
 // dinner a week). The app sends the dinner it is in the middle of as "decision", so
 // "Something else" doesn't count as a new dinner (up to 15 ideas per dinner).
 //
+// Cuisine variety: when several favourite cuisines are saved (and no single cuisine is
+// picked for tonight), the server picks the cuisine for each idea itself, favouring
+// ones they haven't cooked or been shown lately. Premium's three ideas get three
+// different cuisines. Several cuisines picked for tonight are shared out the same way.
+//
 // Grocery store mode (Premium only): the app sends { shop: true } and no ingredients.
 // Claude assumes nothing at home but salt, pepper, oil and water, and puts everything
 // else on the shopping list ("buy"). Same allergy checks, same Today's preferences.
@@ -79,6 +84,8 @@ type Profile = {
   guests?: number;
   /** "How easy should it be today?": the hardest dinner allowed. Missing = any. */
   effort_today?: 'Easy' | 'Medium';
+  /** The server picked cuisines_today from their favourites for variety (not picked by them). */
+  cuisine_for_variety?: boolean;
 };
 
 const DEFAULT_PROFILE: Profile = {
@@ -108,6 +115,43 @@ const FOOD_STYLES: Record<string, string> = {
 const styleKey = (c: string) => c.trim().toLowerCase().replace(/-/g, ' ');
 const isStyle = (c: string) => styleKey(c) in FOOD_STYLES;
 const styleLines = (list: string[]) => list.map((c) => FOOD_STYLES[styleKey(c)]).join('; ');
+
+/** Holidays can be favourites too, but are never picked for variety (no Christmas in July). */
+const HOLIDAYS = ['christmas', 'new year', 'easter', 'midsummer'];
+const isHoliday = (c: string) => HOLIDAYS.includes(styleKey(c));
+
+/**
+ * Cuisine variety: one cuisine for each idea, or [] to leave the cuisine to Claude.
+ * - One cuisine picked for tonight: [] (it is already a MUST for every idea).
+ * - Several picked for tonight: shared out over the ideas (each still a MUST).
+ * - None picked, 2+ favourite cuisines: picked from the favourites.
+ * `recent` lists cuisines shown or cooked lately, newest first: the ones not seen
+ * lately come first (random among themselves), so dinners don't keep repeating.
+ */
+function pickCuisines(profile: Profile, recent: string[], count: number): string[] {
+  const today = (profile.cuisines_today ?? []).filter((c) => !isStyle(c));
+  if (today.length === 1) return [];
+  const pool = today.length ? today : profile.favorite_cuisines.filter((c) => !isStyle(c) && !isHoliday(c));
+  if (pool.length < 2) return [];
+  const keys = recent.map(styleKey);
+  const lastSeen = (c: string) => {
+    const i = keys.indexOf(styleKey(c));
+    return i === -1 ? keys.length : i; // bigger = longer ago (never = biggest)
+  };
+  const order = pool
+    .map((c) => ({ c, seen: lastSeen(c), n: Math.random() }))
+    .sort((a, b) => b.seen - a.seen || a.n - b.n)
+    .map((x) => x.c);
+  return Array.from({ length: count }, (_, i) => order[i % order.length]);
+}
+
+/** The profile for one idea: its cuisine in place of tonight's cuisines (food styles kept). */
+function withCuisine(profile: Profile, cuisine: string | undefined): Profile {
+  if (!cuisine) return profile;
+  const picked = (profile.cuisines_today ?? []).filter((c) => !isStyle(c)).length > 0;
+  const styles = (profile.cuisines_today ?? []).filter(isStyle);
+  return { ...profile, cuisines_today: [cuisine, ...styles], cuisine_for_variety: !picked };
+}
 
 const ADVENTURE = [
   'comfort food only: familiar, classic dishes',
@@ -318,7 +362,7 @@ Rules, most important first:
 2. Always suggest a dinner. Build it mainly from what they have. If the kitchen alone is not enough for a proper dinner, add what is missing to the shopping list (ideally three items or fewer, cheap and easy to find) and list those in "toBuy" and in "ingredients" too. Assume basic staples: salt, pepper, cooking oil, water (unless an allergy rules them out).
 3. Fit the evening: total time within their weeknight cooking time; one pan or tray when possible. If "HOW EASY TONIGHT" is given, "effort" MUST be that level or easier (Easy only, or Easy or Medium): only allergies come before it. Rate "effort" honestly.
 4. Normal portions for the people eating tonight, no more: "serves" is exactly "People eating". Per adult, about 150 g (5 oz) raw meat or fish, 75 g (½ cup) dry rice, 100 g (3½ oz) dry pasta, 200 g potatoes and 150 to 200 g vegetables; a child under 10 eats about half. Use only what this dinner needs, never a whole pack just because it is in the kitchen.
-5. If "TONIGHT'S CUISINE" is given, the dinner MUST be one of those cuisines (and "cuisine" names it), even if the favourite cuisines, the kitchen or past dinners point elsewhere: only allergies come before it. Otherwise lean towards the favourite cuisines. Respect picky eaters, what each person eating tonight likes and won't eat, spice level and how adventurous they are. Aim for one dish everyone at the table will eat. A holiday as tonight's cuisine or in favourite cuisines (Christmas, New Year, Easter, Midsummer) means a festive dinner with that holiday's traditional dishes and flavours (for example Christmas: roast pork, sauerkraut, oven potatoes, cranberry or lingonberry; Midsummer: grilled meat or sausages, new potatoes), made as a simple, quick version that still fits rule 3 and rule 4. Then "cuisine" is that holiday, e.g. "Christmas". A "FOOD STYLE" (Healthy, High protein, Vegetarian) is not a cuisine: it describes the dinner and combines with the cuisine (Healthy + Italian = a healthy Italian dinner). If "TONIGHT'S FOOD STYLE" is given, the dinner MUST fit every style listed (only allergies come before it), and "cuisine" still names a real cuisine (e.g. "Mediterranean"), never "Healthy" or "High protein".
+5. If "TONIGHT'S CUISINE" is given, the dinner MUST be one of those cuisines (and "cuisine" names it), even if the favourite cuisines, the kitchen or past dinners point elsewhere: only allergies come before it. If "Cuisine to cook tonight" is given instead, make the dinner that cuisine (it was picked from their favourites so their dinners vary); only if it really can't work with the food in the kitchen and a few things to buy, pick another of their favourites. Otherwise lean towards the favourite cuisines. Respect picky eaters, what each person eating tonight likes and won't eat, spice level and how adventurous they are. Aim for one dish everyone at the table will eat. A holiday as tonight's cuisine or in favourite cuisines (Christmas, New Year, Easter, Midsummer) means a festive dinner with that holiday's traditional dishes and flavours (for example Christmas: roast pork, sauerkraut, oven potatoes, cranberry or lingonberry; Midsummer: grilled meat or sausages, new potatoes), made as a simple, quick version that still fits rule 3 and rule 4. Then "cuisine" is that holiday, e.g. "Christmas". A "FOOD STYLE" (Healthy, High protein, Vegetarian) is not a cuisine: it describes the dinner and combines with the cuisine (Healthy + Italian = a healthy Italian dinner). If "TONIGHT'S FOOD STYLE" is given, the dinner MUST fit every style listed (only allergies come before it), and "cuisine" still names a real cuisine (e.g. "Mediterranean"), never "Healthy" or "High protein".
 6. Write for a tired parent: short plain steps (4 to 7), each one sentence or two, using the measurements given under Household for every amount and temperature.
 7. Do not suggest any dish listed under "Already suggested".
 8. Learn from "Past dinners": never suggest a dish they rated badly or marked "Not again" (or anything very close to it), and take their notes to heart (for example "too spicy"). Avoid repeating anything they cooked in the last 3 days. Dishes they loved may come back now and then, or inspire something similar.`;
@@ -359,7 +403,9 @@ function cuisineLines(profile: Profile): string[] {
   const favCuisines = profile.favorite_cuisines.filter((c) => !isStyle(c));
   const favStyles = profile.favorite_cuisines.filter(isStyle);
   const lines: string[] = [];
-  if (todayCuisines.length) lines.push(`- TONIGHT'S CUISINE (must): ${todayCuisines.join(' or ')}`);
+  if (todayCuisines.length && profile.cuisine_for_variety) {
+    lines.push(`- Cuisine to cook tonight (picked from their favourites, for variety): ${todayCuisines[0]}`);
+  } else if (todayCuisines.length) lines.push(`- TONIGHT'S CUISINE (must): ${todayCuisines.join(' or ')}`);
   else lines.push(`- Favourite cuisines: ${favCuisines.length ? favCuisines.join(', ') : 'no preference'}`);
   if (todayStyles.length) lines.push(`- TONIGHT'S FOOD STYLE (must, all of these): ${styleLines(todayStyles)}`);
   else if (favStyles.length) lines.push(`- Food style they like (lean towards it): ${styleLines(favStyles)}`);
@@ -832,7 +878,7 @@ Deno.serve(async (req) => {
   // 2. What food do they have?
   let body: {
     ingredients?: unknown; skip?: unknown; decision?: unknown; recook?: unknown;
-    week?: unknown; days?: unknown; swap?: unknown; shop?: unknown;
+    week?: unknown; days?: unknown; swap?: unknown; shop?: unknown; shownCuisines?: unknown;
   };
   try {
     body = await req.json();
@@ -1003,23 +1049,34 @@ Deno.serve(async (req) => {
     return reply(status, payload);
   };
 
-  // Teet's recipes that are safe and fit tonight (none if the table isn't there yet).
-  const recipes = await fittingRecipes(profile, rules, skip, past, pantry);
-  const recipeMsg: Anthropic.Beta.BetaMessageParam[] = recipes.length
-    ? [{ role: 'user', content: recipeMessage(recipes) }]
-    : [];
+  // Cuisine variety: with several favourites (or several cuisines picked for tonight),
+  // the server picks each idea's cuisine, so the same one doesn't keep coming back.
+  // The app sends the cuisines it has already shown for this dinner (oldest first).
+  const shownCuisines = (Array.isArray(body.shownCuisines) ? body.shownCuisines : [])
+    .filter((c): c is string => typeof c === 'string' && c.trim() !== '')
+    .map((c) => c.trim().slice(0, 40))
+    .slice(-MAX_SKIPPED)
+    .reverse();
+  const cuisines = pickCuisines(profile, [...shownCuisines, ...(await recentCuisines(supabase))], premium ? THREE_IDEAS.length : 1);
 
   // 6. Ask Claude, then check the answer. Try again if it slipped.
-  const messages: Anthropic.Beta.BetaMessageParam[] = [
-    { role: 'user', content: userMessage(profile, allergies, eaters, pantry, skip, past, shop) },
-  ];
   const system = shop ? SHOP_SYSTEM : SYSTEM;
   const avoid = wordsToAvoid(rules);
   const extra = [
     pantry.length === 0 && !shop ? 'Nothing in our kitchen is safe for us, so plan a dinner we can buy everything for.' : '',
     avoid ? `## Words to avoid (allergies)\n${avoid}` : '',
   ].filter(Boolean);
-  if (extra.length) messages.push({ role: 'user', content: extra.join('\n\n') });
+  /** The question for one idea, with that idea's cuisine (if the server picked one). */
+  const messagesFor = (cuisine?: string): Anthropic.Beta.BetaMessageParam[] => [
+    { role: 'user', content: userMessage(withCuisine(profile, cuisine), allergies, eaters, pantry, skip, past, shop) },
+    ...(extra.length ? [{ role: 'user' as const, content: extra.join('\n\n') }] : []),
+  ];
+  // Teet's recipes that are safe and fit tonight (none if the table isn't there yet),
+  // in idea 1's cuisine when the server picked one.
+  const recipes = await fittingRecipes(withCuisine(profile, cuisines[0]), rules, skip, past, pantry);
+  const recipeMsg: Anthropic.Beta.BetaMessageParam[] = recipes.length
+    ? [{ role: 'user', content: recipeMessage(recipes) }]
+    : [];
 
   // Premium: three different ideas at once to pick from (still one dinner for the limits).
   if (premium) {
@@ -1027,8 +1084,8 @@ Deno.serve(async (req) => {
       // Only idea 1 may come from the recipe collection, so the three stay different.
       THREE_IDEAS.map((idea, i) =>
         i === 0
-          ? safeDinner([...messages, ...recipeMsg, { role: 'user', content: idea }], rules, system, recipes)
-          : safeDinner([...messages, { role: 'user', content: idea }], rules, system),
+          ? safeDinner([...messagesFor(cuisines[0]), ...recipeMsg, { role: 'user', content: idea }], rules, system, recipes)
+          : safeDinner([...messagesFor(cuisines[i]), { role: 'user', content: idea }], rules, system),
       ),
     );
     const names = new Set<string>();
@@ -1047,7 +1104,7 @@ Deno.serve(async (req) => {
     return reply(200, { dinner: dinners[0], dinners, decision: use.decision });
   }
 
-  const result = await safeDinner([...messages, ...recipeMsg], rules, system, recipes);
+  const result = await safeDinner([...messagesFor(cuisines[0]), ...recipeMsg], rules, system, recipes);
   if (result === 'failed') return failed(502, { error: 'Could not pick a dinner right now. Please try again.' });
   if (result === 'unsafe') {
     return failed(422, { error: "We couldn't find a dinner that is safe for your allergies this time. Please try again." });
@@ -1065,6 +1122,24 @@ const THREE_IDEAS = [
   'We will show three dinner ideas side by side. This is idea 2 of 3: a dinner with a different main ingredient and a different style from the most obvious choice (still in tonight\'s cuisine, if one is given).',
   'We will show three dinner ideas side by side. This is idea 3 of 3: a lighter, more vegetable-forward dinner, different from the most obvious choice.',
 ];
+
+/**
+ * Cuisines of their last few cooked dinners, newest first (from the saved recipe).
+ * Nice to have: on any error, no cuisines.
+ */
+async function recentCuisines(supabase: SupabaseClient): Promise<string[]> {
+  const { data, error } = await supabase
+    .from('cooked_dinners')
+    .select('cuisine:recipe->>cuisine')
+    .order('cooked_at', { ascending: false })
+    .limit(8)
+    .returns<{ cuisine: string | null }[]>();
+  if (error) {
+    console.error('Could not load recent cuisines', error);
+    return [];
+  }
+  return (data ?? []).map((r) => r.cuisine ?? '').filter((c) => c.trim() !== '');
+}
 
 /** Premium or not, read with the user's own login. If it can't be read, treat as free. */
 async function isPremium(supabase: SupabaseClient, userId: string): Promise<boolean> {
