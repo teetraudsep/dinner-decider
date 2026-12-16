@@ -131,7 +131,7 @@ page('terms/index.html', 'Terms of use', f"""
 <p>Keep your sign-in details safe. You can delete your account at any time in Profile. See the <a href="../privacy/">privacy policy</a> for how your data is handled.</p>
 
 <h2>4. Free use and Premium</h2>
-<p>New users get a 7-day free trial with everything included except the weekly planner. After that, the free plan includes one dinner a week. Premium is a monthly or yearly auto-renewing subscription with unlimited dinners, the weekly planner, three ideas to choose from and favourites.</p>
+<p>New users get a 14-day free trial with everything included except the weekly planner. After that, the free plan includes one dinner a week. Premium is a monthly or yearly auto-renewing subscription with unlimited dinners, the weekly planner, three ideas to choose from and favourites.</p>
 <p>Payment is charged to your Apple Account when you confirm the purchase. The subscription renews automatically unless you turn it off at least 24 hours before the end of the current period. You can manage or cancel it in your App Store account settings. Refunds are handled by Apple.</p>
 <p>To keep the service fair for everyone, each account can ask for a limited number of dinners per day.</p>
 
@@ -155,5 +155,5 @@ page('support/index.html', 'Help', f"""
 <div class="card"><strong>How do I cancel Premium?</strong><br>On your iPhone: Settings → your name → Subscriptions → Dinner Decider → Cancel Subscription. In the app, the Premium screen also has Manage subscription.</div>
 <div class="card"><strong>I bought Premium but don't see it.</strong><br>Open the Premium screen and tap Restore purchases. Make sure you're signed in to the same account you bought it on.</div>
 <div class="card"><strong>How do I delete my account?</strong><br>In the app: Profile → Delete account. This deletes your data and photos. It doesn't cancel a subscription, so cancel that in Settings first.</div>
-<div class="card"><strong>Why did I get "no more dinners"?</strong><br>The free plan includes one dinner a week after the 7-day trial. Premium gives unlimited dinners.</div>
+<div class="card"><strong>Why did I get "no more dinners"?</strong><br>The free plan includes one dinner a week after the 14-day trial. Premium gives unlimited dinners.</div>
 """)
