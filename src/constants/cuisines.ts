@@ -1,5 +1,8 @@
 /** Shown first on the Household screen, before anyone searches. */
 export const POPULAR_CUISINES = [
+  // Food styles, not cuisines: the server treats them as "healthy Italian", not "Italian or healthy".
+  'Healthy',
+  'High protein',
   'Italian',
   'Asian',
   'Mexican',
