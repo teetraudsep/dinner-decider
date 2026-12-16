@@ -9,7 +9,7 @@ import { supabase } from '@/lib/supabase';
  * only shows it, so changing this file can never unlock more dinners.
  */
 export type Allowance = {
-  /** trial_not_started: the 7-day trial begins with the first dinner. */
+  /** trial_not_started: the free trial (14 days) begins with the first dinner. */
   plan: 'trial_not_started' | 'trial' | 'free' | 'premium';
   trial_days: number;
   trial_ends_at: string | null;
