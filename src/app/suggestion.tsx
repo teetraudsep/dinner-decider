@@ -11,7 +11,7 @@ import { Screen, ScreenHeader } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
 import { useTheme } from '@/hooks/use-theme';
 import { clearDecision, LimitReachedError } from '@/lib/allowance';
-import { setChosenDinner, spiceLabel, spiceText, suggestDinner, type Dinner, type Today } from '@/lib/dinner';
+import { effortLabel, effortText, setChosenDinner, spiceLabel, spiceText, suggestDinner, type Dinner, type Today } from '@/lib/dinner';
 import type { Ingredient } from '@/lib/ingredients';
 import { MAX_SERVES, scaleDinner } from '@/lib/servings';
 
@@ -112,7 +112,7 @@ export default function SuggestionScreen() {
           <Pressable
             key={option.name}
             accessibilityRole="button"
-            accessibilityLabel={`${option.name}, ${option.minutes} minutes`}
+            accessibilityLabel={[option.name, `${option.minutes} minutes`, effortLabel(option.effort)].filter(Boolean).join(', ')}
             onPress={() => setPicked(i)}
             style={[styles.option, { backgroundColor: theme.surface, borderColor: theme.line }]}>
             <DishPhoto dinner={option} height={120} />
@@ -121,7 +121,7 @@ export default function SuggestionScreen() {
                 {option.name}
               </ThemedText>
               <ThemedText type="small" color="ink2">
-                {option.minutes} min · {spiceText(option.spice)}
+                {[`${option.minutes} min`, effortText(option.effort), spiceText(option.spice)].filter(Boolean).join(' · ')}
               </ThemedText>
               <ThemedText type="small" color="body" numberOfLines={2}>
                 {option.why}
@@ -222,6 +222,13 @@ export default function SuggestionScreen() {
               <ThemedText style={styles.stepText}>+</ThemedText>
             </Pressable>
           </View>
+          {dinner.effort ? (
+            <View style={pill}>
+              <ThemedText type="small" style={styles.pillText} accessibilityLabel={effortLabel(dinner.effort)}>
+                {effortText(dinner.effort)}
+              </ThemedText>
+            </View>
+          ) : null}
           <View style={pill}>
             <ThemedText type="small" style={styles.pillText} accessibilityLabel={spiceLabel(dinner.spice)}>
               {spiceText(dinner.spice)}

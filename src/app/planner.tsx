@@ -10,7 +10,7 @@ import { ThemedText } from '@/components/themed-text';
 import { placeholderWeek } from '@/data/placeholder';
 import { useTheme } from '@/hooks/use-theme';
 import { getAllowance, LimitReachedError } from '@/lib/allowance';
-import { setChosenDinner, spiceLabel, spiceText } from '@/lib/dinner';
+import { effortLabel, effortText, setChosenDinner, spiceLabel, spiceText } from '@/lib/dinner';
 import {
   getLatestPlan,
   getWantedDays,
@@ -207,10 +207,10 @@ function PremiumPlanner({ state, setPlan }: { state: State; setPlan: (plan: Meal
               <ThemedText
                 type="caption"
                 color="ink3"
-                accessibilityLabel={[dinner.cuisine, spiceLabel(dinner.spice), `${dinner.minutes} minutes`]
+                accessibilityLabel={[dinner.cuisine, effortLabel(dinner.effort), spiceLabel(dinner.spice), `${dinner.minutes} minutes`]
                   .filter(Boolean)
                   .join(', ')}>
-                {[dinner.cuisine, spiceText(dinner.spice), `${dinner.minutes} min`].filter(Boolean).join(' · ')}
+                {[dinner.cuisine, effortText(dinner.effort), spiceText(dinner.spice), `${dinner.minutes} min`].filter(Boolean).join(' · ')}
               </ThemedText>
             </Pressable>
             <Pressable
