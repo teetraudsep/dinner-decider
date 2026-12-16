@@ -9,6 +9,7 @@ import { Screen, ScreenHeader, goBack } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
 import { useTheme } from '@/hooks/use-theme';
 import {
+  dietLabel,
   familyErrorText,
   listFamily,
   setEatingTonight,
@@ -93,8 +94,13 @@ export default function FamilyScreen() {
               />
             </View>
           </View>
-          {m.likes.length + m.dislikes.length + m.allergies.length > 0 ? (
+          {m.likes.length + m.dislikes.length + m.allergies.length > 0 || m.diet ? (
             <View style={styles.tags}>
+              {m.diet ? (
+                <ThemedText type="caption" style={[tag(theme.allergy), styles.allergy]}>
+                  {dietLabel(m.diet)}
+                </ThemedText>
+              ) : null}
               {m.likes.map((l) => (
                 <ThemedText key={`l-${l}`} type="caption" color="chipText" style={tag(theme.chip)}>
                   Likes {l}

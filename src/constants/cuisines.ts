@@ -3,6 +3,8 @@ export const POPULAR_CUISINES = [
   // Food styles, not cuisines: the server treats them as "healthy Italian", not "Italian or healthy".
   'Healthy',
   'High protein',
+  'Vegan',
+  'Low carb',
   'Italian',
   'Asian',
   'Mexican',
@@ -38,6 +40,7 @@ export const ALL_CUISINES = [
   'Indonesian',
   'Irish',
   'Jamaican',
+  'Keto',
   'Korean',
   'Lebanese',
   'Malaysian',

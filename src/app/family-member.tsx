@@ -2,13 +2,17 @@ import { useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Alert, StyleSheet, TextInput, View } from 'react-native';
 
+import { Chip } from '@/components/chip';
 import { FoodLoader } from '@/components/food-loader';
 import { Button } from '@/components/button';
 import { Screen, ScreenHeader, goBack } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
 import { useTheme } from '@/hooks/use-theme';
 import {
+  DIETS,
   addFamilyMember,
+  dietLabel,
+  type Diet,
   deleteFamilyMember,
   familyErrorText,
   getFamilyMember,
@@ -30,6 +34,7 @@ export default function FamilyMemberScreen() {
   const [dislikes, setDislikes] = useState('');
   const [allergies, setAllergies] = useState('');
   const [eatingTonight, setEatingTonight] = useState(true);
+  const [diet, setDiet] = useState<Diet>('');
 
   useEffect(() => {
     if (!id) return;
@@ -46,6 +51,7 @@ export default function FamilyMemberScreen() {
         setDislikes(m.dislikes.join(', '));
         setAllergies(m.allergies.join(', '));
         setEatingTonight(m.eatingTonight);
+        setDiet(m.diet);
       })
       .catch((e) => Alert.alert('Could not load', familyErrorText(e)))
       .finally(() => setLoaded(true));
@@ -64,6 +70,7 @@ export default function FamilyMemberScreen() {
       dislikes: parseList(dislikes),
       allergies: parseList(allergies),
       eatingTonight,
+      diet,
     };
     try {
       if (id) await updateFamilyMember(id, member);
@@ -166,6 +173,19 @@ export default function FamilyMemberScreen() {
         />
       </Field>
 
+      <Field label="Diet" id="diet">
+        <View style={styles.chips}>
+          {DIETS.map((d) => (
+            <Chip key={d.value || 'all'} label={d.label} selected={diet === d.value} onPress={() => setDiet(d.value)} />
+          ))}
+        </View>
+        {diet ? (
+          <ThemedText type="caption" color="alertText">
+            When {name.trim() || 'they'} {name.trim() ? 'is' : 'are'} eating, every dinner is {dietLabel(diet).toLowerCase()}.
+          </ThemedText>
+        ) : null}
+      </Field>
+
       <Field label="Allergies" id="allergies">
         <TextInput
           accessibilityLabel="Allergies"
@@ -212,6 +232,7 @@ function Field({ label, id, children }: { label: string; id: string; children: R
 const styles = StyleSheet.create({
   loading: { marginTop: 48 },
   field: { gap: 6 },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   input: {
     fontSize: 17,
     minHeight: 50,
