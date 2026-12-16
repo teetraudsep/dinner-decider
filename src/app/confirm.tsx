@@ -7,7 +7,7 @@ import { Button } from '@/components/button';
 import { Icon } from '@/components/icon';
 import { Screen, ScreenHeader } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
-import { TodayPreferences, type TodayChoice } from '@/components/today-preferences';
+import { effortForServer, TodayPreferences, type TodayChoice } from '@/components/today-preferences';
 import { useTheme } from '@/hooks/use-theme';
 import { LimitReachedError } from '@/lib/allowance';
 import { useAuth } from '@/lib/auth';
@@ -30,7 +30,7 @@ export default function ConfirmScreen() {
   // settings, and can be changed for this dinner only.
   const { session } = useAuth();
   const userId = session?.user.id;
-  const [today, setToday] = useState<TodayChoice>({ time: '30 min', cuisines: [], mood: 1, eating: [], guests: 0 });
+  const [today, setToday] = useState<TodayChoice>({ time: '30 min', cuisines: [], mood: 1, eating: [], guests: 0, effort: 'Any' });
   // Family members, so "Who's eating today?" can list them. Picked = their "eating tonight" switch.
   const [family, setFamily] = useState<{ id: string; name: string }[]>([]);
 
@@ -123,6 +123,7 @@ export default function ConfirmScreen() {
               minutes: parseInt(today.time, 10),
               cuisines: today.cuisines,
               adventure: today.mood,
+              ...effortForServer(today.effort),
               // Only when the family list loaded; otherwise the server uses the saved switches.
               ...(family.length ? { eating: today.eating } : {}),
               guests: today.guests,

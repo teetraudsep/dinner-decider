@@ -71,6 +71,8 @@ type Profile = {
   /** Set from "Today's preferences" for this request only, never saved. */
   cuisines_today?: string[];
   guests?: number;
+  /** "How easy should it be today?": the hardest dinner allowed. Missing = any. */
+  effort_today?: 'Easy' | 'Medium';
 };
 
 const DEFAULT_PROFILE: Profile = {
@@ -218,6 +220,8 @@ type Dinner = {
   minutes: number;
   serves: number;
   spice: 'Mild' | 'Medium' | 'Hot';
+  /** How easy it is to make. Missing on dinners saved before it was added. */
+  effort?: 'Easy' | 'Medium' | 'Hard';
   cuisine?: string;
   why: string;
   toBuy: string;
@@ -250,6 +254,12 @@ const OUTPUT_SCHEMA = {
     minutes: { type: 'integer', description: 'Total time from start to table.' },
     serves: { type: 'integer', description: 'How many people eat this dinner: the "People eating" number.' },
     spice: { type: 'string', enum: ['Mild', 'Medium', 'Hot'] },
+    effort: {
+      type: 'string',
+      enum: ['Easy', 'Medium', 'Hard'],
+      description:
+        'How easy it is to make. Easy: few ingredients, little chopping, simple steps a beginner can follow, one pan or tray. Medium: more chopping or two pans, a few steps to time together. Hard: many parts or steps, careful timing or techniques (for example homemade dough or sauce from scratch).',
+    },
     cuisine: { type: 'string', description: 'The cuisine in one or two words, e.g. "Italian" or "Thai".' },
     why: { type: 'string', description: 'One or two friendly sentences on why this fits tonight.' },
     toBuy: { type: 'string', description: '"Nothing to buy." or a short list of what is missing.' },
@@ -272,7 +282,7 @@ const OUTPUT_SCHEMA = {
         'Two to four plain English words to find a stock food photo that looks like this dish, e.g. "lemon chicken broccoli" or "vegetable stir fry". No brand names.',
     },
   },
-  required: ['name', 'shortName', 'minutes', 'serves', 'spice', 'cuisine', 'why', 'toBuy', 'uses', 'steps', 'ingredients', 'buy', 'photoSearch'],
+  required: ['name', 'shortName', 'minutes', 'serves', 'spice', 'effort', 'cuisine', 'why', 'toBuy', 'uses', 'steps', 'ingredients', 'buy', 'photoSearch'],
   additionalProperties: false,
 };
 
@@ -281,7 +291,7 @@ const SYSTEM = `You pick ONE dinner for a busy family tonight, from the food the
 Rules, most important first:
 1. ALLERGIES ARE ABSOLUTE. Never use an allergen, anything made from it, or anything that commonly contains it (for example: pesto contains nuts, soy sauce contains wheat, mayonnaise contains egg, Worcestershire sauce contains fish, butter and cheese contain dairy). If a common ingredient might contain an allergen, leave it out. This includes oil, stock, sauces, garnishes and anything on the shopping list. Do not suggest a "free-from" swap unless you name it plainly (e.g. "gluten-free pasta") and it is in their kitchen or on the shopping list. Never mention an allergen anywhere in your answer, not even to say it was left out: a safety check rejects any answer that contains the words listed under "Words to avoid".
 2. Always suggest a dinner. Build it mainly from what they have. If the kitchen alone is not enough for a proper dinner, add what is missing to the shopping list (ideally three items or fewer, cheap and easy to find) and list those in "toBuy" and in "ingredients" too. Assume basic staples: salt, pepper, cooking oil, water (unless an allergy rules them out).
-3. Fit the evening: total time within their weeknight cooking time; one pan or tray when possible.
+3. Fit the evening: total time within their weeknight cooking time; one pan or tray when possible. If "HOW EASY TONIGHT" is given, "effort" MUST be that level or easier (Easy only, or Easy or Medium): only allergies come before it. Rate "effort" honestly.
 4. Normal portions for the people eating tonight, no more: "serves" is exactly "People eating". Per adult, about 150 g (5 oz) raw meat or fish, 75 g (½ cup) dry rice, 100 g (3½ oz) dry pasta, 200 g potatoes and 150 to 200 g vegetables; a child under 10 eats about half. Use only what this dinner needs, never a whole pack just because it is in the kitchen.
 5. If "TONIGHT'S CUISINE" is given, the dinner MUST be one of those cuisines (and "cuisine" names it), even if the favourite cuisines, the kitchen or past dinners point elsewhere: only allergies come before it. Otherwise lean towards the favourite cuisines. Respect picky eaters, what each person eating tonight likes and won't eat, spice level and how adventurous they are. Aim for one dish everyone at the table will eat. A holiday as tonight's cuisine or in favourite cuisines (Christmas, New Year, Easter, Midsummer) means a festive dinner with that holiday's traditional dishes and flavours (for example Christmas: roast pork, sauerkraut, oven potatoes, cranberry or lingonberry; Midsummer: grilled meat or sausages, new potatoes), made as a simple, quick version that still fits rule 3 and rule 4. Then "cuisine" is that holiday, e.g. "Christmas".
 6. Write for a tired parent: short plain steps (4 to 7), each one sentence or two, using the measurements given under Household for every amount and temperature.
@@ -332,6 +342,9 @@ function userMessage(
     `- Picky eaters: ${profile.picky_eaters.trim() || 'none mentioned'}`,
     `- Weeknight cooking time: at most ${profile.weeknight_minutes} minutes`,
     `- Spice level: ${profile.spice_level}`,
+    ...(profile.effort_today
+      ? [`- HOW EASY TONIGHT (must): ${profile.effort_today === 'Easy' ? 'Easy only' : 'Easy or Medium, not Hard'}`]
+      : []),
     ...(profile.cuisines_today?.length
       ? [`- TONIGHT'S CUISINE (must): ${profile.cuisines_today.join(' or ')}`]
       : [`- Favourite cuisines: ${profile.favorite_cuisines.length ? profile.favorite_cuisines.join(', ') : 'no preference'}`]),
@@ -707,10 +720,11 @@ Deno.serve(async (req) => {
   const asked = Number((body as { minutes?: unknown }).minutes);
   const tonight = [15, 30, 45, 60].includes(asked) ? asked : null;
   // "Today's preferences" from the app (cuisine, comfort vs adventurous) work the same way.
-  const today = body as { cuisines?: unknown; adventure?: unknown };
+  const today = body as { cuisines?: unknown; adventure?: unknown; effort?: unknown };
   const cuisinesToday = Array.isArray(today.cuisines)
     ? today.cuisines.filter((c): c is string => typeof c === 'string' && c.trim() !== '').map((c) => c.trim().slice(0, 40)).slice(0, 20)
     : null;
+  const effortToday = today.effort === 'Easy' || today.effort === 'Medium' ? today.effort : null;
   const moodToday = typeof today.adventure === 'number' && [0, 1, 2, 3, 4].includes(today.adventure) ? today.adventure : null;
   // Guests tonight (adult portions), on top of the family members eating.
   const guestsAsked = Number((body as { guests?: unknown }).guests);
@@ -723,6 +737,7 @@ Deno.serve(async (req) => {
     ...(cuisinesToday?.length ? { cuisines_today: cuisinesToday } : {}),
     ...(guests ? { guests } : {}),
     ...(moodToday !== null ? { adventurousness: moodToday } : {}),
+    ...(effortToday ? { effort_today: effortToday } : {}),
   };
 
   // Family members (also only their own). Allergies of EVERY member count, even

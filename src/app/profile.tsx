@@ -1,6 +1,6 @@
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { Alert, Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { Alert, Linking, Pressable, StyleSheet, TextInput, View } from 'react-native';
 
 import { FoodLoader } from '@/components/food-loader';
 import { Button } from '@/components/button';
@@ -11,6 +11,7 @@ import { Screen, ScreenHeader, goBack } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
 import { ALL_CUISINES, MAX_CUISINES, POPULAR_CUISINES } from '@/constants/cuisines';
 import { ALLERGY_OPTIONS, DISLIKE_OPTIONS } from '@/constants/food-options';
+import { PRIVACY_URL, SUPPORT_URL, TERMS_URL } from '@/constants/links';
 import { useTheme } from '@/hooks/use-theme';
 import { deleteAccount } from '@/lib/account';
 import { useAuth } from '@/lib/auth';
@@ -373,6 +374,11 @@ export default function ProfileScreen() {
           disabled={deleting}
           onPress={confirmDelete}
         />
+        <View style={styles.legal}>
+          <Button label="Help" variant="link" onPress={() => Linking.openURL(SUPPORT_URL)} />
+          <Button label="Privacy" variant="link" onPress={() => Linking.openURL(PRIVACY_URL)} />
+          <Button label="Terms" variant="link" onPress={() => Linking.openURL(TERMS_URL)} />
+        </View>
       </View>
     </Screen>
   );
@@ -381,6 +387,7 @@ export default function ProfileScreen() {
 const styles = StyleSheet.create({
   loading: { marginTop: 48 },
   account: { alignItems: 'center', marginTop: 8 },
+  legal: { flexDirection: 'row', gap: 8 },
   card: {
     borderRadius: 18,
     borderWidth: 1,
