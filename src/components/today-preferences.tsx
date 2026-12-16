@@ -163,7 +163,7 @@ export function TodayPreferences({ value, onChange, family }: Props) {
           </View>
 
           <View style={styles.group}>
-            <ThemedText type="label">How easy should it be today?</ThemedText>
+            <ThemedText type="label">How easy to cook should it be?</ThemedText>
             <Segmented
               options={EFFORTS}
               value={effort}
