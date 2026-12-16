@@ -57,6 +57,8 @@ export default function SuggestionScreen() {
   const [errorText, setErrorText] = useState('');
   // Dishes already shown, so "Something else" never repeats one.
   const [shown, setShown] = useState<string[]>([]);
+  // Their cuisines, so "Something else" tries a different cuisine too.
+  const [shownCuisines, setShownCuisines] = useState<string[]>([]);
   const [request, setRequest] = useState(0);
   // Ideas left for this dinner (free and trial users), for the gentle note below.
   const [ideasLeft, setIdeasLeft] = useState<number | null>(null);
@@ -70,7 +72,7 @@ export default function SuggestionScreen() {
   useEffect(() => {
     if (!ready) return;
     let active = true;
-    suggestDinner(ingredients, shown, today)
+    suggestDinner(ingredients, shown, today, shownCuisines)
       .then(({ dinners: list, ideasLeft: left }) => {
         if (!active) return;
         setOptions(list);
@@ -78,6 +80,7 @@ export default function SuggestionScreen() {
         setPicked(null);
         setInBasket([]);
         setShown((names) => [...names, ...list.map((d) => d.name)]);
+        setShownCuisines((seen) => [...seen, ...list.map((d) => d.cuisine ?? '').filter(Boolean)]);
       })
       .catch((err: Error) => {
         if (!active) return;
@@ -87,7 +90,7 @@ export default function SuggestionScreen() {
     return () => {
       active = false;
     };
-    // `shown` is read, not watched: only a new request should ask again.
+    // `shown` and `shownCuisines` are read, not watched: only a new request should ask again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ingredients, today, request, ready]);
 
