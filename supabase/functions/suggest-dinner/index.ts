@@ -31,6 +31,12 @@
 // then Pexels (secret PEXELS_API_KEY) if that key exists. Either key is enough. If
 // neither is set or nothing is found, the dinner simply comes back without a photo.
 // Week-plan dinners get photos the same way.
+//
+// Teet's recipe collection: recipes Teet adds to the "recipes" table are offered to
+// Claude as options for tonight (only ones that pass the allergy check and fit the
+// time, effort, spice and tonight's cuisine). If one fits, Claude writes it out for
+// this family (scaled, in their units) and it goes through the same allergy check as
+// any dinner. The app gets no sign of where a dinner came from: it looks the same.
 
 import Anthropic from 'npm:@anthropic-ai/sdk@^1.20.0';
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2';
@@ -245,6 +251,8 @@ type Dinner = {
   buy?: string[];
   /** Short English words to find a stock photo of the dish. Not sent to the app. */
   photoSearch?: string;
+  /** Which of Teet's recipes this is (1, 2, …), or 0 for a new one. Not sent to the app. */
+  fromList?: number;
 };
 
 /** A stock photo of the dinner, with the credit the photo site asks for. */
@@ -294,8 +302,12 @@ const OUTPUT_SCHEMA = {
       description:
         'Two to four plain English words to find a stock food photo that looks like this dish, e.g. "lemon chicken broccoli" or "vegetable stir fry". No brand names.',
     },
+    fromList: {
+      type: 'integer',
+      description: 'The number of the "Tried and tested recipes" entry this dinner follows, or 0 if it is not one of them (or there is no such list).',
+    },
   },
-  required: ['name', 'shortName', 'minutes', 'serves', 'spice', 'effort', 'cuisine', 'why', 'toBuy', 'uses', 'steps', 'ingredients', 'buy', 'photoSearch'],
+  required: ['name', 'shortName', 'minutes', 'serves', 'spice', 'effort', 'cuisine', 'why', 'toBuy', 'uses', 'steps', 'ingredients', 'buy', 'photoSearch', 'fromList'],
   additionalProperties: false,
 };
 
@@ -623,6 +635,104 @@ async function findPhoto(d: Dinner): Promise<DinnerPhoto | null> {
   return null;
 }
 
+// ---------- Teet's recipe collection ----------
+
+/** One row of the "recipes" table. Ingredients and steps are one per line. */
+type Recipe = {
+  name: string;
+  cuisine: string;
+  minutes: number;
+  effort: 'Easy' | 'Medium' | 'Hard';
+  spice: 'Mild' | 'Medium' | 'Hot';
+  serves: number;
+  ingredients: string;
+  steps: string;
+};
+
+/** At most this many recipes go to Claude each time (best kitchen match first). */
+const MAX_RECIPES = 8;
+const SPICE_ORDER = ['mild', 'medium', 'hot'];
+const EFFORT_ORDER = ['easy', 'medium', 'hard'];
+const lines = (text: string) => text.split('\n').map((l) => l.trim()).filter(Boolean);
+
+/**
+ * Teet's recipes that may be offered tonight. A recipe is left out if any word of it
+ * matches an allergy, or it takes too long, is too hard or too spicy, isn't tonight's
+ * cuisine, was already suggested, or was rated badly. Never throws: if anything goes
+ * wrong (or the table isn't made yet), dinners are simply all new ones.
+ */
+async function fittingRecipes(
+  profile: Profile,
+  rules: AllergyRule[],
+  skip: string[],
+  past: PastDinner[],
+  pantry: Pantry,
+): Promise<Recipe[]> {
+  let rows: Recipe[] | null = null;
+  try {
+    const { data, error } = await admin
+      .from('recipes')
+      .select('name, cuisine, minutes, effort, spice, serves, ingredients, steps')
+      .eq('published', true)
+      .limit(500)
+      .returns<Recipe[]>();
+    if (error) {
+      if (error.code !== '42P01' && error.code !== 'PGRST205') console.error('Could not load recipes', error);
+      return [];
+    }
+    rows = data;
+  } catch (err) {
+    console.error('Could not load recipes', err);
+    return [];
+  }
+
+  const key = (s: string) => normalize(s).trim();
+  const skipped = new Set(skip.map(key));
+  const disliked = new Set(past.filter((d) => (d.stars !== null && d.stars <= 2) || d.tags.includes('Not again')).map((d) => key(d.name)));
+  const maxSpice = SPICE_ORDER.indexOf(profile.spice_level);
+  const maxEffort = profile.effort_today ? EFFORT_ORDER.indexOf(profile.effort_today.toLowerCase()) : 2;
+  const cuisines = (profile.cuisines_today ?? []).filter((c) => !isStyle(c)).map(key);
+  const kitchen = pantry.map((i) => key(i.name)).filter((n) => n.length > 2);
+
+  const fit = (rows ?? []).filter((r) => {
+    if (!r.name?.trim() || lines(r.ingredients ?? '').length === 0 || lines(r.steps ?? '').length === 0) return false;
+    if (r.minutes > profile.weeknight_minutes) return false;
+    if (EFFORT_ORDER.indexOf(r.effort.toLowerCase()) > maxEffort) return false;
+    if (maxSpice >= 0 && SPICE_ORDER.indexOf(r.spice.toLowerCase()) > maxSpice) return false;
+    if (cuisines.length && !cuisines.includes(key(r.cuisine))) return false;
+    if (skipped.has(key(r.name)) || disliked.has(key(r.name))) return false;
+    return !findAllergen([r.name, r.ingredients, r.steps].join('\n'), rules);
+  });
+
+  // Best first: the recipes that use the most of what is in the kitchen.
+  const score = (r: Recipe) => lines(r.ingredients).filter((l) => kitchen.some((k) => key(l).includes(k))).length;
+  return fit
+    .map((r) => ({ r, s: score(r), n: Math.random() }))
+    .sort((a, b) => b.s - a.s || a.n - b.n)
+    .slice(0, MAX_RECIPES)
+    .map((x) => x.r);
+}
+
+/** The recipes as a message to Claude, numbered from 1 (the number goes in "fromList"). */
+function recipeMessage(recipes: Recipe[]): string {
+  const list = recipes.map((r, i) =>
+    [
+      `### ${i + 1}. ${r.name}`,
+      `${r.cuisine || 'Home cooking'} · ${r.minutes} min · ${r.effort} · ${r.spice} · amounts for ${r.serves}`,
+      'Ingredients:',
+      ...lines(r.ingredients).map((l) => `- ${l}`),
+      'Steps:',
+      ...lines(r.steps).map((l, n) => `${n + 1}. ${l}`),
+    ].join('\n'),
+  );
+  return [
+    '## Tried and tested recipes',
+    'These are trusted family recipes. If one of them fits tonight well (it fits every rule above and, unless we are in a grocery store, mostly uses food from our kitchen with only a few things to buy), choose it over a new idea: set "fromList" to its number and write it out for us, following its ingredients and steps closely. Change only what you must: scale the amounts to "People eating" (the recipe says how many its amounts are for), use our measurements, and fill in "toBuy", "uses" and "buy" from our kitchen. Keep its name. Never say in any field that it comes from a list, a collection or a saved recipe. If none of them fits well, set "fromList" to 0 and pick a new dinner as usual.',
+    '',
+    ...list,
+  ].join('\n\n');
+}
+
 // ---------- HTTP ----------
 
 const CORS = {
@@ -893,6 +1003,12 @@ Deno.serve(async (req) => {
     return reply(status, payload);
   };
 
+  // Teet's recipes that are safe and fit tonight (none if the table isn't there yet).
+  const recipes = await fittingRecipes(profile, rules, skip, past, pantry);
+  const recipeMsg: Anthropic.Beta.BetaMessageParam[] = recipes.length
+    ? [{ role: 'user', content: recipeMessage(recipes) }]
+    : [];
+
   // 6. Ask Claude, then check the answer. Try again if it slipped.
   const messages: Anthropic.Beta.BetaMessageParam[] = [
     { role: 'user', content: userMessage(profile, allergies, eaters, pantry, skip, past, shop) },
@@ -908,7 +1024,12 @@ Deno.serve(async (req) => {
   // Premium: three different ideas at once to pick from (still one dinner for the limits).
   if (premium) {
     const results = await Promise.all(
-      THREE_IDEAS.map((idea) => safeDinner([...messages, { role: 'user', content: idea }], rules, system)),
+      // Only idea 1 may come from the recipe collection, so the three stay different.
+      THREE_IDEAS.map((idea, i) =>
+        i === 0
+          ? safeDinner([...messages, ...recipeMsg, { role: 'user', content: idea }], rules, system, recipes)
+          : safeDinner([...messages, { role: 'user', content: idea }], rules, system),
+      ),
     );
     const names = new Set<string>();
     const dinners = results.filter((d): d is SafeDinner => {
@@ -926,7 +1047,7 @@ Deno.serve(async (req) => {
     return reply(200, { dinner: dinners[0], dinners, decision: use.decision });
   }
 
-  const result = await safeDinner(messages, rules, system);
+  const result = await safeDinner([...messages, ...recipeMsg], rules, system, recipes);
   if (result === 'failed') return failed(502, { error: 'Could not pick a dinner right now. Please try again.' });
   if (result === 'unsafe') {
     return failed(422, { error: "We couldn't find a dinner that is safe for your allergies this time. Please try again." });
@@ -965,6 +1086,7 @@ async function safeDinner(
   messages: Anthropic.Beta.BetaMessageParam[],
   rules: AllergyRule[],
   system = SYSTEM,
+  recipes: Recipe[] = [],
 ): Promise<SafeDinner | 'failed' | 'unsafe'> {
   for (let attempt = 0; attempt < 3; attempt++) {
     let dinner: Dinner | 'refused' | null;
@@ -976,9 +1098,15 @@ async function safeDinner(
     }
     if (dinner === 'refused' || dinner === null || !isCompleteDinner(dinner)) return 'failed';
 
+    // One of Teet's recipes: keep its own name, so it is the same dish every time.
+    const recipe = recipes[(Number(dinner.fromList) || 0) - 1];
+    if (recipe) {
+      console.log(`Picked from the recipe collection: "${recipe.name}"`);
+      dinner = { ...dinner, name: recipe.name };
+    }
     const clash = findAllergen(dinnerText(dinner), rules);
     if (!clash) {
-      const { photoSearch: _words, ...safe } = dinner;
+      const { photoSearch: _words, fromList: _from, ...safe } = dinner;
       return { ...safe, photo: await findPhoto(dinner) };
     }
 
