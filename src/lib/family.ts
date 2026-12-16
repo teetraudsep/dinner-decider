@@ -12,7 +12,24 @@ export type FamilyMember = {
   /** Hard constraint: a suggestion must never include these. */
   allergies: string[];
   eatingTonight: boolean;
+  /** Treated like an allergy whenever they are eating. */
+  diet: Diet;
 };
+
+/** '' = eats everything. */
+export type Diet = '' | 'vegetarian' | 'vegan' | 'pescatarian' | 'halal' | 'kosher';
+
+export const DIETS: { value: Diet; label: string }[] = [
+  { value: '', label: 'Eats everything' },
+  { value: 'vegetarian', label: 'Vegetarian' },
+  { value: 'vegan', label: 'Vegan' },
+  { value: 'pescatarian', label: 'Pescatarian' },
+  { value: 'halal', label: 'Halal' },
+  { value: 'kosher', label: 'Kosher' },
+];
+
+/** "Vegan" for 'vegan'; '' for no diet. */
+export const dietLabel = (diet: Diet) => (diet ? DIETS.find((d) => d.value === diet)?.label ?? '' : '');
 
 export type NewFamilyMember = Omit<FamilyMember, 'id'>;
 
@@ -24,9 +41,10 @@ type Row = {
   dislikes: string[];
   allergies: string[];
   eating_tonight: boolean;
+  diet: string | null;
 };
 
-const COLUMNS = 'id, name, age, likes, dislikes, allergies, eating_tonight';
+const COLUMNS = 'id, name, age, likes, dislikes, allergies, eating_tonight, diet';
 
 const fromRow = (r: Row): FamilyMember => ({
   id: r.id,
@@ -36,6 +54,7 @@ const fromRow = (r: Row): FamilyMember => ({
   dislikes: r.dislikes,
   allergies: r.allergies,
   eatingTonight: r.eating_tonight,
+  diet: DIETS.find((d) => d.value === r.diet)?.value ?? '',
 });
 
 const toRow = (m: NewFamilyMember): Omit<Row, 'id'> => ({
@@ -45,6 +64,7 @@ const toRow = (m: NewFamilyMember): Omit<Row, 'id'> => ({
   dislikes: m.dislikes,
   allergies: m.allergies,
   eating_tonight: m.eatingTonight,
+  diet: m.diet,
 });
 
 /** Everyone in the signed-in user's family (row-level security returns only theirs). */
@@ -97,6 +117,9 @@ export function familyErrorText(e: unknown): string {
   const msg = (e as { message?: string }).message ?? String(e);
   if (/family_members/.test(msg) && /(does not exist|could not find)/i.test(msg)) {
     return 'The family table is missing. Run the family_members SQL from supabase/migrations in the Supabase SQL Editor.';
+  }
+  if (/diet/.test(msg) && /(does not exist|could not find)/i.test(msg)) {
+    return 'The diet column is missing. Run the add_member_diet SQL from supabase/migrations in the Supabase SQL Editor.';
   }
   return msg;
 }
