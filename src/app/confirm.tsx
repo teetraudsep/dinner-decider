@@ -1,5 +1,5 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, TextInput, View } from 'react-native';
 
 import { FoodLoader } from '@/components/food-loader';
@@ -13,23 +13,39 @@ import { LimitReachedError } from '@/lib/allowance';
 import { useAuth } from '@/lib/auth';
 import { listFamily } from '@/lib/family';
 import { detectIngredients, type Ingredient } from '@/lib/ingredients';
+import { getLastList, saveLastList } from '@/lib/last-list';
 import { loadProfile } from '@/lib/profile';
 
 export default function ConfirmScreen() {
   const theme = useTheme();
   // Storage paths of the photos the Capture screen just uploaded, comma-separated.
   // "week" when the photos are for the Weekly planner (Premium).
-  const { photos, for: planFor } = useLocalSearchParams<{ photos?: string; for?: string }>();
+  // "resume": opened with "Continue with your last list" on the Capture screen.
+  const { photos, for: planFor, resume } = useLocalSearchParams<{ photos?: string; for?: string; resume?: string }>();
   const forWeek = planFor === 'week';
-  const [items, setItems] = useState<Ingredient[]>([]);
+  const { session } = useAuth();
+  const userId = session?.user.id;
+  const [items, setItems] = useState<Ingredient[]>(() =>
+    resume && userId ? (getLastList(userId) ?? []) : [],
+  );
   const [draft, setDraft] = useState('');
   const [status, setStatus] = useState<'loading' | 'done' | 'error'>(photos ? 'loading' : 'done');
   const [errorText, setErrorText] = useState('');
   const [attempt, setAttempt] = useState(0);
+
+  // Keep the list (with edits and ★) on the phone, so going back by mistake doesn't lose it.
+  // Skip the first render: an empty screen shouldn't wipe out the last list.
+  const firstRender = useRef(true);
+  useEffect(() => {
+    if (firstRender.current) {
+      firstRender.current = false;
+      return;
+    }
+    if (userId) saveLastList(userId, items);
+  }, [items, userId]);
+
   // Today's preferences (time, cuisine, comfort vs adventurous): start at the Household
   // settings, and can be changed for this dinner only.
-  const { session } = useAuth();
-  const userId = session?.user.id;
   const [today, setToday] = useState<TodayChoice>({ time: '30 min', cuisines: [], mood: 1, eating: [], guests: 0, effort: 'Any' });
   // Family members, so "Who's eating today?" can list them. Picked = their "eating tonight" switch.
   const [family, setFamily] = useState<{ id: string; name: string }[]>([]);
@@ -135,7 +151,9 @@ export default function ConfirmScreen() {
 
   return (
     <Screen
-      header={<ScreenHeader title={photos ? "Here's what we found" : 'What do you have?'} />}
+      header={
+        <ScreenHeader title={photos ? "Here's what we found" : resume ? 'Your last list' : 'What do you have?'} />
+      }
       gap={8}
       footer={
         <Button

@@ -13,6 +13,7 @@ import { useTheme } from '@/hooks/use-theme';
 import { clearDecision, LimitReachedError } from '@/lib/allowance';
 import { effortLabel, effortText, setChosenDinner, spiceLabel, spiceText, suggestDinner, type Dinner, type Today } from '@/lib/dinner';
 import type { Ingredient } from '@/lib/ingredients';
+import { clearLastList } from '@/lib/last-list';
 import { MAX_SERVES, scaleDinner } from '@/lib/servings';
 
 export default function SuggestionScreen() {
@@ -172,6 +173,7 @@ export default function SuggestionScreen() {
               setChosenDinner(dinner);
               // This dinner is decided: the next scan starts a new one.
               clearDecision();
+              clearLastList();
               router.push('/cooking');
             }}
           />
