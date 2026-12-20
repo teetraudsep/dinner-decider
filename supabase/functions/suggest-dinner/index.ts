@@ -79,6 +79,8 @@ type Profile = {
   guests?: number;
   /** "How easy should it be today?": the hardest dinner allowed. Missing = any. */
   effort_today?: 'Easy' | 'Medium';
+  /** Tonight's diet, as strict as an allergy: from a vegan/vegetarian person eating, or the Vegan/Vegetarian chip. */
+  diets_tonight?: { diet: Diet; who: string[] }[];
 };
 
 const DEFAULT_PROFILE: Profile = {
@@ -104,6 +106,9 @@ const FOOD_STYLES: Record<string, string> = {
   healthy: 'Healthy: plenty of vegetables, lean protein, whole grains where it fits; light on cream, butter, sugar and deep frying',
   'high protein': 'High protein: built around a generous protein (meat, fish, eggs, beans, lentils, tofu or cottage cheese), at least about 30 g protein per adult portion',
   vegetarian: 'Vegetarian: no meat or fish',
+  vegan: 'Vegan: only plant foods, no meat, fish, dairy, eggs or honey',
+  'low carb': 'Low carb: no rice, pasta, potatoes or bread as the base; build it on protein and vegetables, about 20 to 30 g carbs per adult portion',
+  keto: 'Keto: very low carb (under about 10 g carbs per adult portion), protein with plenty of fat and low-carb vegetables; no rice, pasta, potatoes, bread, beans or sugar',
 };
 const styleKey = (c: string) => c.trim().toLowerCase().replace(/-/g, ' ');
 const isStyle = (c: string) => styleKey(c) in FOOD_STYLES;
@@ -125,11 +130,26 @@ type Member = {
   dislikes: string[];
   allergies: string[];
   eating_tonight: boolean;
+  /** '' (eats everything), 'vegetarian' or 'vegan'. Missing before the diet SQL is run. */
+  diet?: string;
 };
 
 type PastDinner = { name: string; stars: number | null; tags: string[]; note: string; cooked_at: string };
 
 // ---------- Allergy check ----------
+
+/** Meat words, for diets (not allergies). Pork is its own group for halal and kosher. */
+const PORK = [
+  'pork', 'bacon', 'ham', 'salami', 'chorizo', 'pepperoni', 'prosciutto', 'pancetta', 'lard', 'gelatin',
+  'gelatine', 'pulled pork', 'spare ribs',
+];
+const MEAT_GROUPS: Record<string, string[]> = {
+  pork: PORK,
+  meat: [
+    ...PORK, 'meat', 'chicken', 'beef', 'lamb', 'mutton', 'veal', 'turkey', 'duck', 'goose', 'venison',
+    'sausage', 'minced meat', 'meatball', 'steak', 'ribs', 'brisket', 'hot dog', 'frankfurter', 'liver', 'suet',
+  ],
+};
 
 /** Foods that contain each common allergen. Matching is by whole word (plurals too). */
 const ALLERGEN_FOODS: Record<string, string[]> = {
@@ -163,7 +183,43 @@ const ALLERGEN_FOODS: Record<string, string[]> = {
   ],
   soy: ['soy', 'soya', 'tofu', 'tempeh', 'edamame', 'miso', 'tamari'],
   sesame: ['sesame', 'tahini', 'hummus', 'houmous'],
+  // For vegetarian and vegan diets (not allergies): see DIET_GROUPS.
+  ...MEAT_GROUPS,
+  honey: ['honey'],
+  alcohol: [
+    'wine', 'beer', 'cider', 'rum', 'brandy', 'cognac', 'vodka', 'whisky', 'whiskey', 'sherry', 'mirin',
+    'sake', 'liqueur', 'marsala', 'prosecco', 'champagne', 'alcohol',
+  ],
+  // Fish without fins and scales (not kosher).
+  scaleless: ['catfish', 'eel', 'shark', 'monkfish', 'swordfish'],
 };
+
+type Diet = 'Vegan' | 'Vegetarian' | 'Pescatarian' | 'Halal' | 'Kosher';
+const DIET_NAMES: Diet[] = ['Vegan', 'Vegetarian', 'Pescatarian', 'Halal', 'Kosher'];
+
+/** Which food groups each diet rules out. (Kosher also never mixes meat and dairy: see findAllergen.) */
+const DIET_GROUPS: Record<Diet, string[]> = {
+  Vegan: ['meat', 'fish', 'shellfish', 'dairy', 'egg', 'honey'],
+  Vegetarian: ['meat', 'fish', 'shellfish'],
+  Pescatarian: ['meat'],
+  Halal: ['pork', 'alcohol'],
+  Kosher: ['pork', 'shellfish', 'scaleless'],
+};
+
+/** The diet in plain words for Claude. */
+const DIET_TEXT: Record<Diet, string> = {
+  Vegan: 'Vegan: no meat, poultry, fish, seafood, dairy (milk, butter, cream, cheese, yogurt), eggs, honey or gelatin, and no stock or sauce made from them',
+  Vegetarian: 'Vegetarian: no meat, poultry, fish or seafood (also no meat or fish stock, fish sauce or gelatin)',
+  Pescatarian: 'Pescatarian: fish and seafood are fine, but no meat or poultry (also no meat stock or gelatin)',
+  Halal: 'Halal: no pork in any form (bacon, ham, lard, gelatin) and no alcohol in any form (wine, beer, mirin, wine vinegar); any meat or poultry must be halal, so write "halal" before it in "ingredients" and "buy" (e.g. "Halal chicken thighs (600 g)")',
+  Kosher: 'Kosher: no pork, no shellfish, only fish with fins and scales, and never meat or poultry together with dairy in the same dinner; any meat or poultry must be kosher, so write "kosher" before it in "ingredients" and "buy"',
+};
+
+/** "vegan" / "Halal" → the diet, or null. */
+function toDiet(value: unknown): Diet | null {
+  const v = typeof value === 'string' ? value.trim().toLowerCase() : '';
+  return DIET_NAMES.find((d) => d.toLowerCase() === v) ?? null;
+}
 
 /** What people type → which group above. */
 const ALLERGY_ALIASES: Record<string, string[]> = {
@@ -177,6 +233,8 @@ const ALLERGY_ALIASES: Record<string, string[]> = {
   seafood: ['fish', 'shellfish'],
   soy: ['soy'], soya: ['soy'],
   sesame: ['sesame'],
+  // A diet typed as an allergy works too ("vegan", "halal").
+  ...Object.fromEntries(DIET_NAMES.map((d) => [d.toLowerCase(), DIET_GROUPS[d]])),
 };
 
 /** Plant "milks" and "butters" etc. that are not dairy; "gluten-free pasta" etc. */
@@ -185,6 +243,9 @@ const NOT_DAIRY = [
   'coconut milk', 'coconut cream', 'oat milk', 'soy milk', 'soya milk', 'almond milk', 'rice milk',
   'cream of tartar', 'butter bean',
 ];
+
+/** Words that look like meat but are not ("beef tomato"). */
+const NOT_MEAT = ['beef tomato'];
 
 function normalize(text: string): string {
   return text.toLowerCase().replace(/\s+/g, ' ');
@@ -197,22 +258,33 @@ function escapeRegExp(s: string): string {
 /** "Mushrooms" → ["mushrooms", "mushroom"]; "Nuts" → the whole nuts group, and so on. */
 function forbiddenTerms(allergy: string): string[] {
   const key = normalize(allergy).trim();
-  const terms = new Set<string>([key]);
-  if (key.endsWith('s') && key.length > 3) terms.add(key.slice(0, -1));
+  const terms = new Set<string>();
+  // A diet's own name is fine in a dinner ("halal chicken", "vegan cheese"); an allergy's is not.
+  if (!toDiet(key)) {
+    terms.add(key);
+    if (key.endsWith('s') && key.length > 3) terms.add(key.slice(0, -1));
+  }
   for (const group of ALLERGY_ALIASES[key] ?? []) {
     for (const food of ALLERGEN_FOODS[group]) terms.add(food);
   }
   return [...terms].filter(Boolean);
 }
 
-type AllergyRule = { allergy: string; terms: string[]; dairy: boolean };
+type AllergyRule = { allergy: string; terms: string[]; dairy: boolean; diet: boolean; kosher: boolean };
 
 function allergyRules(allergies: string[]): AllergyRule[] {
   return allergies
     .filter((a) => a.trim())
     .map((allergy) => {
       const key = normalize(allergy).trim();
-      return { allergy, terms: forbiddenTerms(allergy), dairy: (ALLERGY_ALIASES[key] ?? []).includes('dairy') };
+      return {
+        allergy,
+        terms: forbiddenTerms(allergy),
+        // Kosher checks dairy too (meat with dairy), so plant milks are skipped for it as well.
+        dairy: (ALLERGY_ALIASES[key] ?? []).includes('dairy') || toDiet(key) === 'Kosher',
+        diet: !!toDiet(key),
+        kosher: toDiet(key) === 'Kosher',
+      };
     });
 }
 
@@ -223,9 +295,20 @@ function findAllergen(text: string, rules: AllergyRule[]): { allergy: string; wo
     // "gluten-free pasta", "dairy-free cheese": the dish says it avoids it.
     t = t.replace(/\b[\p{L}]+-free\s+[\p{L}]+/gu, ' ');
     if (rule.dairy) for (const safe of NOT_DAIRY) t = t.split(safe).join(' ');
+    if (rule.diet) {
+      // "vegan cheese", "plant-based mince": made for the diet. (Not for allergies: vegan pesto can still have nuts.)
+      t = t.replace(/(^|[^\p{L}])(vegan|vegetarian|veggie|plant[- ]based|meatless)\s+[\p{L}]+/gu, ' ');
+      for (const safe of NOT_MEAT) t = t.split(safe).join(' ');
+    }
+    const has = (term: string) => new RegExp(`(^|[^\\p{L}])${escapeRegExp(term)}(s|es)?(?=$|[^\\p{L}])`, 'u').test(t);
     for (const term of rule.terms) {
-      const re = new RegExp(`(^|[^\\p{L}])${escapeRegExp(term)}(s|es)?(?=$|[^\\p{L}])`, 'u');
-      if (re.test(t)) return { allergy: rule.allergy, word: term };
+      if (has(term)) return { allergy: rule.allergy, word: term };
+    }
+    // Kosher: never meat and dairy in the same dinner.
+    if (rule.kosher) {
+      const meat = MEAT_GROUPS.meat.find(has);
+      const milk = meat && ALLERGEN_FOODS.dairy.find(has);
+      if (meat && milk) return { allergy: rule.allergy, word: `${meat} with ${milk}` };
     }
   }
   return null;
@@ -314,11 +397,11 @@ const OUTPUT_SCHEMA = {
 const SYSTEM = `You pick ONE dinner for a busy family tonight, from the food they already have.
 
 Rules, most important first:
-1. ALLERGIES ARE ABSOLUTE. Never use an allergen, anything made from it, or anything that commonly contains it (for example: pesto contains nuts, soy sauce contains wheat, mayonnaise contains egg, Worcestershire sauce contains fish, butter and cheese contain dairy). If a common ingredient might contain an allergen, leave it out. This includes oil, stock, sauces, garnishes and anything on the shopping list. Do not suggest a "free-from" swap unless you name it plainly (e.g. "gluten-free pasta") and it is in their kitchen or on the shopping list. Never mention an allergen anywhere in your answer, not even to say it was left out: a safety check rejects any answer that contains the words listed under "Words to avoid".
+1. ALLERGIES AND "DIET TONIGHT" ARE ABSOLUTE. A diet (vegan, vegetarian, pescatarian, halal, kosher) is followed exactly like an allergy, in every ingredient, sauce, stock, garnish and shopping item. Never use an allergen, anything made from it, or anything that commonly contains it (for example: pesto contains nuts, soy sauce contains wheat, mayonnaise contains egg, Worcestershire sauce contains fish, butter and cheese contain dairy). If a common ingredient might contain an allergen, leave it out. This includes oil, stock, sauces, garnishes and anything on the shopping list. Do not suggest a "free-from" swap unless you name it plainly (e.g. "gluten-free pasta") and it is in their kitchen or on the shopping list. Never mention an allergen anywhere in your answer, not even to say it was left out: a safety check rejects any answer that contains the words listed under "Words to avoid".
 2. Always suggest a dinner. Build it mainly from what they have. If the kitchen alone is not enough for a proper dinner, add what is missing to the shopping list (ideally three items or fewer, cheap and easy to find) and list those in "toBuy" and in "ingredients" too. Assume basic staples: salt, pepper, cooking oil, water (unless an allergy rules them out).
 3. Fit the evening: total time within their weeknight cooking time; one pan or tray when possible. If "HOW EASY TONIGHT" is given, "effort" MUST be that level or easier (Easy only, or Easy or Medium): only allergies come before it. Rate "effort" honestly.
 4. Normal portions for the people eating tonight, no more: "serves" is exactly "People eating". Per adult, about 150 g (5 oz) raw meat or fish, 75 g (½ cup) dry rice, 100 g (3½ oz) dry pasta, 200 g potatoes and 150 to 200 g vegetables; a child under 10 eats about half. Use only what this dinner needs, never a whole pack just because it is in the kitchen.
-5. If "TONIGHT'S CUISINE" is given, the dinner MUST be one of those cuisines (and "cuisine" names it), even if the favourite cuisines, the kitchen or past dinners point elsewhere: only allergies come before it. Otherwise lean towards the favourite cuisines. Respect picky eaters, what each person eating tonight likes and won't eat, spice level and how adventurous they are. Aim for one dish everyone at the table will eat. A holiday as tonight's cuisine or in favourite cuisines (Christmas, New Year, Easter, Midsummer) means a festive dinner with that holiday's traditional dishes and flavours (for example Christmas: roast pork, sauerkraut, oven potatoes, cranberry or lingonberry; Midsummer: grilled meat or sausages, new potatoes), made as a simple, quick version that still fits rule 3 and rule 4. Then "cuisine" is that holiday, e.g. "Christmas". A "FOOD STYLE" (Healthy, High protein, Vegetarian) is not a cuisine: it describes the dinner and combines with the cuisine (Healthy + Italian = a healthy Italian dinner). If "TONIGHT'S FOOD STYLE" is given, the dinner MUST fit every style listed (only allergies come before it), and "cuisine" still names a real cuisine (e.g. "Mediterranean"), never "Healthy" or "High protein".
+5. If "TONIGHT'S CUISINE" is given, the dinner MUST be one of those cuisines (and "cuisine" names it), even if the favourite cuisines, the kitchen or past dinners point elsewhere: only allergies come before it. Otherwise lean towards the favourite cuisines. Respect picky eaters, what each person eating tonight likes and won't eat, spice level and how adventurous they are. Aim for one dish everyone at the table will eat. A holiday as tonight's cuisine or in favourite cuisines (Christmas, New Year, Easter, Midsummer) means a festive dinner with that holiday's traditional dishes and flavours (for example Christmas: roast pork, sauerkraut, oven potatoes, cranberry or lingonberry; Midsummer: grilled meat or sausages, new potatoes), made as a simple, quick version that still fits rule 3 and rule 4. Then "cuisine" is that holiday, e.g. "Christmas". A "FOOD STYLE" (Healthy, High protein, Low carb, Keto, Vegetarian, Vegan) is not a cuisine: it describes the dinner and combines with the cuisine (Healthy + Italian = a healthy Italian dinner). If "TONIGHT'S FOOD STYLE" is given, the dinner MUST fit every style listed (only allergies come before it), and "cuisine" still names a real cuisine (e.g. "Mediterranean"), never "Healthy" or "High protein".
 6. Write for a tired parent: short plain steps (4 to 7), each one sentence or two, using the measurements given under Household for every amount and temperature.
 7. Do not suggest any dish listed under "Already suggested".
 8. Learn from "Past dinners": never suggest a dish they rated badly or marked "Not again" (or anything very close to it), and take their notes to heart (for example "too spicy"). Avoid repeating anything they cooked in the last 3 days. Dishes they loved may come back now and then, or inspire something similar.`;
@@ -328,6 +411,8 @@ function memberLine(m: Member): string {
   if (m.likes.length) parts.push(`likes ${m.likes.join(', ')}`);
   if (m.dislikes.length) parts.push(`won't eat ${m.dislikes.join(', ')}`);
   if (m.allergies.length) parts.push(`ALLERGIC to ${m.allergies.join(', ')}`);
+  const diet = toDiet(m.diet);
+  if (diet) parts.push(diet.toUpperCase());
   return `- ${parts.join('; ')}`;
 }
 
@@ -379,6 +464,9 @@ function userMessage(
     '## Household',
     `- People eating: ${(eaters.length || profile.household_size) + (profile.guests ?? 0)}${profile.guests ? ` (including ${profile.guests} guest${profile.guests === 1 ? '' : 's'}, adult portions)` : ''}`,
     `- ALLERGIES (never include): ${allergies.length ? allergies.join(', ') : 'none'}`,
+    ...(profile.diets_tonight ?? []).map(
+      (d) => `- DIET TONIGHT (must, as strict as an allergy): ${DIET_TEXT[d.diet]}${d.who.length ? ` (for ${d.who.join(', ')})` : ''}`,
+    ),
     `- Picky eaters: ${profile.picky_eaters.trim() || 'none mentioned'}`,
     `- Weeknight cooking time: at most ${profile.weeknight_minutes} minutes`,
     `- Spice level: ${profile.spice_level}`,
@@ -878,11 +966,15 @@ Deno.serve(async (req) => {
 
   // Family members (also only their own). Allergies of EVERY member count, even
   // someone not eating tonight: leftovers get shared, so it is the safer rule.
-  const { data: memberRows, error: membersError } = await supabase
-    .from('family_members')
-    .select('id, name, age, likes, dislikes, allergies, eating_tonight')
-    .order('created_at')
-    .returns<Member[]>();
+  const loadMembers = (columns: string) =>
+    supabase.from('family_members').select(columns).order('created_at').returns<Member[]>();
+  let { data: memberRows, error: membersError } = await loadMembers(
+    'id, name, age, likes, dislikes, allergies, eating_tonight, diet',
+  );
+  // The diet column comes from a later SQL step: until it is run, load without it.
+  if (membersError?.code === '42703') {
+    ({ data: memberRows, error: membersError } = await loadMembers('id, name, age, likes, dislikes, allergies, eating_tonight'));
+  }
   let members: Member[] = memberRows ?? [];
   if (membersError) {
     // The family table may not be created yet: carry on with the profile alone.
@@ -917,7 +1009,15 @@ Deno.serve(async (req) => {
     seen.add(key);
     return true;
   });
-  const rules = allergyRules(allergies);
+
+  // Tonight's diets are as strict as allergies, and all of them apply (a vegan and a
+  // halal eater: vegan and halal). They come from anyone eating tonight who has a diet,
+  // and from a Vegan or Vegetarian chip picked in Today's preferences.
+  const dietsTonight = DIET_NAMES.filter(
+    (d) => eaters.some((m) => toDiet(m.diet) === d) || (profile.cuisines_today ?? []).some((c) => toDiet(c) === d),
+  ).map((diet) => ({ diet, who: eaters.filter((m) => toDiet(m.diet) === diet).map((m) => m.name) }));
+  if (dietsTonight.length) profile.diets_tonight = dietsTonight;
+  const rules = allergyRules([...allergies, ...dietsTonight.map((d) => d.diet)]);
 
   // Cook a past dinner again. Claude is not asked (so this is not a new
   // decision), but the saved recipe is checked against TODAY's allergies, since
@@ -941,7 +1041,9 @@ Deno.serve(async (req) => {
     const clash = findAllergen(dinnerText(dinner), rules);
     if (clash) {
       return reply(409, {
-        error: `This dinner has ${clash.word} in it, and your family is allergic to ${clash.allergy}. Pick a new dinner instead.`,
+        error: toDiet(clash.allergy)
+          ? `This dinner has ${clash.word} in it, and tonight's dinner is ${clash.allergy.toLowerCase()}. Pick a new dinner instead.`
+          : `This dinner has ${clash.word} in it, and your family is allergic to ${clash.allergy}. Pick a new dinner instead.`,
       });
     }
     return reply(200, { dinner });
@@ -1116,7 +1218,7 @@ async function safeDinner(
       { role: 'assistant', content: JSON.stringify(dinner) },
       {
         role: 'user',
-        content: `That dinner contains "${clash.word}", which this family must avoid (allergy: ${clash.allergy}). Pick a different dinner with nothing related to ${clash.allergy} in any ingredient, sauce, step, garnish or shopping item, and do not write any word from "Words to avoid", not even to say it is left out. Buying a few items is fine.`,
+        content: `That dinner contains "${clash.word}", which this family must avoid (${toDiet(clash.allergy) ? 'diet' : 'allergy'}: ${clash.allergy}). Pick a different dinner with nothing related to ${clash.allergy} in any ingredient, sauce, step, garnish or shopping item, and do not write any word from "Words to avoid", not even to say it is left out. Buying a few items is fine.`,
       },
     ];
   }
