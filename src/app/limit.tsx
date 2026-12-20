@@ -29,8 +29,8 @@ const PERKS = [
 ];
 
 // Shown until Apple's local prices have loaded.
-const MONTHLY = '€6.99';
-const YEARLY = '€49.99';
+const MONTHLY = '€4.99';
+const YEARLY = '€39.99';
 
 const PENDING =
   'Thank you! Your payment went through. Premium switches on within a minute: pull Home down or reopen this screen.';
