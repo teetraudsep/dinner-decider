@@ -103,8 +103,9 @@ export default function LimitScreen() {
     try {
       const result = await action();
       if (result === 'premium') {
+        // The screen itself turns into "You're Premium" with a "Let's cook!" button,
+        // so no extra pop-up is needed.
         setAllowance(await getAllowance());
-        Alert.alert("You're Premium!", 'Unlimited dinners, the weekly planner and favourites are unlocked.');
       } else if (result === 'pending') {
         Alert.alert('Almost there', PENDING);
       } else if (result === 'none') {
@@ -124,7 +125,10 @@ export default function LimitScreen() {
       footer={
         <>
           {isPremium ? (
-            <Button label="Manage subscription" variant="strong" onPress={manageSubscription} />
+            <>
+              <Button label="Let's cook!" onPress={() => router.dismissTo('/')} />
+              <Button label="Manage subscription" variant="link" onPress={manageSubscription} />
+            </>
           ) : (
             <>
               <Button
@@ -154,7 +158,9 @@ export default function LimitScreen() {
               )}
             </>
           )}
-          <Button label="Maybe later" variant="link" onPress={() => router.dismissTo('/')} />
+          {!isPremium && (
+            <Button label="Maybe later" variant="link" onPress={() => router.dismissTo('/')} />
+          )}
         </>
       }>
       <View style={[styles.check, { backgroundColor: theme.chip }]}>
