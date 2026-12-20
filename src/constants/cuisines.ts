@@ -1,5 +1,8 @@
 /** Shown first on the Household screen, before anyone searches. */
 export const POPULAR_CUISINES = [
+  // Dish types: tonight's whole dinner is a hearty soup or a filling main salad (Thai + Soup = a Thai soup).
+  'Soup',
+  'Salad',
   // Food styles, not cuisines: the server treats them as "healthy Italian", not "Italian or healthy".
   'Healthy',
   'High protein',

@@ -110,6 +110,9 @@ const UNITS: Record<string, string> = {
  * so "Healthy" + "Italian" means a healthy Italian dinner (not Italian OR "Healthy").
  */
 const FOOD_STYLES: Record<string, string> = {
+  // Dish types: a whole dinner as one soup or one salad (see rule 9). They combine with the cuisine (Thai + Soup).
+  soup: 'Soup: a hearty main-course soup that is a full dinner on its own (see rule 9), never a thin starter soup',
+  salad: 'Salad: a filling main-course salad that is a full dinner on its own (see rule 9), never a side salad',
   healthy: 'Healthy: plenty of vegetables, lean protein, whole grains where it fits; light on cream, butter, sugar and deep frying',
   'high protein': 'High protein: built around a generous protein (meat, fish, eggs, beans, lentils, tofu or cottage cheese), at least about 30 g protein per adult portion',
   vegetarian: 'Vegetarian: no meat or fish',
@@ -448,7 +451,8 @@ Rules, most important first:
 5. If "TONIGHT'S CUISINE" is given, the dinner MUST be one of those cuisines (and "cuisine" names it), even if the favourite cuisines, the kitchen or past dinners point elsewhere: only allergies come before it. Otherwise lean towards the favourite cuisines. Respect picky eaters, what each person eating tonight likes and won't eat, spice level and how adventurous they are. Aim for one dish everyone at the table will eat. A holiday as tonight's cuisine or in favourite cuisines (Christmas, New Year, Easter, Midsummer) means a festive dinner with that holiday's traditional dishes and flavours (for example Christmas: roast pork, sauerkraut, oven potatoes, cranberry or lingonberry; Midsummer: grilled meat or sausages, new potatoes), made as a simple, quick version that still fits rule 3 and rule 4. Then "cuisine" is that holiday, e.g. "Christmas". A "FOOD STYLE" (Healthy, High protein, Low carb, Keto, Vegetarian, Vegan) is not a cuisine: it describes the dinner and combines with the cuisine (Healthy + Italian = a healthy Italian dinner). If "TONIGHT'S FOOD STYLE" is given, the dinner MUST fit every style listed (only allergies come before it), and "cuisine" still names a real cuisine (e.g. "Mediterranean"), never "Healthy" or "High protein".
 6. Write for a tired parent: short plain steps (4 to 7), each one sentence or two, using the measurements given under Household for every amount and temperature.
 7. Do not suggest any dish listed under "Already suggested".
-8. Learn from "Past dinners": never suggest a dish they rated badly or marked "Not again" (or anything very close to it), and take their notes to heart (for example "too spicy"). Avoid repeating anything they cooked in the last 3 days. Dishes they loved may come back now and then, or inspire something similar.`;
+8. Learn from "Past dinners": never suggest a dish they rated badly or marked "Not again" (or anything very close to it), and take their notes to heart (for example "too spicy"). Avoid repeating anything they cooked in the last 3 days. Dishes they loved may come back now and then, or inspire something similar.
+9. Dinner does not always have to be a main with sides: a hearty soup or a filling main-course salad is a good dinner now and then, when it suits the food at home, the season and the people eating (for example a creamy chicken soup in winter, a warm potato and salmon salad in summer). It must fill up a hungry family on its own: protein (meat, fish, eggs, beans, lentils, chickpeas, tofu or cheese) AND a filling part (potatoes, noodles, rice, pasta, barley, grains, croutons, or good bread served with it, which then goes in "ingredients" and, if they don't have it, the shopping list). Portions follow rule 4: the same protein per person as a main dish; soup about 450 ml (2 cups) per adult bowl, salad a big plate per adult; a child under 10 eats about half. "serves" is still "People eating". If "Soup" or "Salad" is tonight's food style, the dinner MUST be that (if both are picked, either one is fine); "cuisine" still names a real cuisine, never "Soup" or "Salad".`;
 
 function memberLine(m: Member): string {
   const parts = [`${m.name}${m.age ? ` (${m.age})` : ''}`];
@@ -1224,7 +1228,7 @@ type SafeDinner = Omit<Dinner, 'photoSearch'> & { photo: DinnerPhoto | null };
 const THREE_IDEAS = [
   'We will show three dinner ideas side by side. This is idea 1 of 3: the most obvious, crowd-pleasing dinner for us tonight.',
   'We will show three dinner ideas side by side. This is idea 2 of 3: a dinner with a different main ingredient and a different style from the most obvious choice (still in tonight\'s cuisine, if one is given).',
-  'We will show three dinner ideas side by side. This is idea 3 of 3: a lighter, more vegetable-forward dinner, different from the most obvious choice.',
+  'We will show three dinner ideas side by side. This is idea 3 of 3: a lighter, more vegetable-forward dinner, different from the most obvious choice (a hearty soup or a filling main-course salad is a good fit here, unless tonight\'s food style says otherwise).',
 ];
 
 /**
